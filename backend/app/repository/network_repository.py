@@ -1,0 +1,44 @@
+from sqlalchemy.orm import Session
+
+from app.models.connection import Connection
+from app.models.pole import Pole
+from app.models.transformer import Transformer
+
+
+class NetworkRepository:
+
+    def save_transformers(
+        self,
+        db: Session,
+        transformers: list[Transformer]
+    ) -> list[Transformer]:
+
+        db.add_all(transformers)
+        db.commit()
+
+        for transformer in transformers:
+            db.refresh(transformer)
+
+        return transformers
+
+    def save_poles(
+        self,
+        db: Session,
+        poles: list[Pole]
+    ) -> list[Pole]:
+
+        db.add_all(poles)
+        db.commit()
+
+        return poles
+
+    def save_connections(
+        self,
+        db: Session,
+        connections: list[Connection]
+    ) -> list[Connection]:
+
+        db.add_all(connections)
+        db.commit()
+
+        return connections

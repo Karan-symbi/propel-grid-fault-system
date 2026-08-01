@@ -2,8 +2,9 @@ import random
 
 from sqlalchemy.orm import Session
 
-from app.models.transformer import Transformer
+from app.models.connection import Connection
 from app.models.pole import Pole
+from app.models.transformer import Transformer
 
 from app.repository.network_repository import NetworkRepository
 from app.utils.id_generator import IDGenerator
@@ -13,6 +14,10 @@ class NetworkService:
 
     def __init__(self):
         self.repository = NetworkRepository()
+
+    # ==========================================================
+    # Main Function
+    # ==========================================================
 
     def generate_network(self, db: Session, config):
 
@@ -26,6 +31,8 @@ class NetworkService:
         )
 
         print(f"{len(transformers)} transformers saved.")
+
+        # ------------------------------------------------------
 
         print("Generating poles...")
 
@@ -41,13 +48,34 @@ class NetworkService:
 
         print(f"{len(poles)} poles saved.")
 
+        # ------------------------------------------------------
+
+        print("Generating connections...")
+
+        connections = self.generate_connections(
+            db,
+            transformers
+        )
+
+        self.repository.save_connections(
+            db,
+            connections
+        )
+
+        print(f"{len(connections)} connections saved.")
+
+        # ------------------------------------------------------
+
         return {
             "message": "Network generated successfully.",
             "transformers": len(transformers),
-            "poles": len(poles)
+            "poles": len(poles),
+            "connections": len(connections)
         }
 
-    # -------------------------------------------------------------
+    # ==========================================================
+    # Generate Transformers
+    # ==========================================================
 
     def generate_transformers(self, config):
 
@@ -80,7 +108,9 @@ class NetworkService:
 
         return transformers
 
-    # -------------------------------------------------------------
+    # ==========================================================
+    # Generate Poles
+    # ==========================================================
 
     def generate_poles(
         self,
@@ -159,3 +189,43 @@ class NetworkService:
                 poles.append(pole)
 
         return poles
+
+    # ==========================================================
+    # Generate Connections
+    # ==========================================================
+
+    def generate_connections(
+        self,
+        db: Session,
+        transformers
+    ):
+
+        connections = []
+
+        for transformer in transformers:
+
+            poles = self.repository.get_poles_by_transformer(
+                db,
+                transformer.id
+            )
+
+            if len(poles) < 2:
+                continue
+
+            for i in range(len(poles) - 1):
+
+                connection = Connection(
+
+                    parent_pole_id=poles[i].id,
+
+                    child_pole_id=poles[i + 1].id,
+
+                    inferred=False,
+
+                    confidence=1.0
+
+                )
+
+                connections.append(connection)
+
+        return connections

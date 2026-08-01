@@ -32,6 +32,19 @@ class NetworkRepository:
 
         return poles
 
+    def get_poles_by_transformer(
+        self,
+        db: Session,
+        transformer_id: int
+    ) -> list[Pole]:
+
+        return (
+            db.query(Pole)
+            .filter(Pole.transformer_id == transformer_id)
+            .order_by(Pole.seq_on_line)
+            .all()
+        )
+
     def save_connections(
         self,
         db: Session,

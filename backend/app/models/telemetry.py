@@ -1,9 +1,10 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
+from app.models.enums import TelemetryEvent
 
 
 class Telemetry(Base):
@@ -13,23 +14,50 @@ class Telemetry(Base):
 
     pole_id: Mapped[int] = mapped_column(
         ForeignKey("poles.id"),
+        nullable=False,
+        index=True
+    )
+
+    device_id: Mapped[str] = mapped_column(
+        String(100),
         nullable=False
     )
 
-    voltage: Mapped[float] = mapped_column(Float)
+    event: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False
+    )
 
-    current: Mapped[float] = mapped_column(Float)
-
-    power: Mapped[float] = mapped_column(Float)
-
-    is_alive: Mapped[bool] = mapped_column(
+    energized: Mapped[bool] = mapped_column(
         Boolean,
-        default=True
+        nullable=False
+    )
+
+    seq: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False
+    )
+
+    battery_mv: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False
+    )
+
+    rssi: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False
+    )
+
+    firmware: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False
     )
 
     timestamp: Mapped[datetime] = mapped_column(
         DateTime,
-        default=datetime.utcnow
+        nullable=False
     )
 
-    pole = relationship("Pole")
+    pole = relationship(
+        "Pole"
+    )

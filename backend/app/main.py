@@ -1,11 +1,11 @@
 from fastapi import FastAPI
 from sqlalchemy import text
+
 from app.database.base import Base
-from app.database.session import engine
+from app.database.connection import engine
 
+# Create all database tables
 Base.metadata.create_all(bind=engine)
-
-
 
 app = FastAPI(
     title="Propel Grid Fault Localization API",

@@ -1,18 +1,27 @@
 from enum import Enum
 
 
-class TransformerStatus(str, Enum):
-    ACTIVE = "ACTIVE"
-    INACTIVE = "INACTIVE"
+class TelemetryEvent(str, Enum):
+    HEARTBEAT = "heartbeat"
+    POWER_LOST = "power_lost"
+    POWER_RESTORED = "power_restored"
+    BOOT = "boot"
 
 
-class PoleStatus(str, Enum):
-    ONLINE = "ONLINE"
-    OFFLINE = "OFFLINE"
-    UNKNOWN = "UNKNOWN"
+class FaultType(str, Enum):
+    SPAN_FAULT = "SPAN_FAULT"
+    DT_FAULT = "DT_FAULT"
+    FEEDER_FAULT = "FEEDER_FAULT"
+    DEVICE_FAILURE = "DEVICE_FAILURE"
 
 
-class IncidentStatus(str, Enum):
+class TicketStatus(str, Enum):
     OPEN = "OPEN"
     IN_PROGRESS = "IN_PROGRESS"
     RESOLVED = "RESOLVED"
+
+
+class VerificationStatus(str, Enum):
+    PENDING = "PENDING"
+    VERIFIED = "VERIFIED"
+    FAILED = "FAILED"

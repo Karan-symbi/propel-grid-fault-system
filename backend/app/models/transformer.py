@@ -1,10 +1,9 @@
 from datetime import datetime
 
-from sqlalchemy import String, Float, DateTime, Enum
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import DateTime, Float, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
-from app.models.enums import TransformerStatus
 
 
 class Transformer(Base):
@@ -12,23 +11,46 @@ class Transformer(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
 
-    name: Mapped[str] = mapped_column(
-        String(50),
+    dt_id: Mapped[str] = mapped_column(
+        String(20),
         unique=True,
+        nullable=False,
+        index=True
+    )
+
+    feeder_id: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        index=True
+    )
+
+    latitude: Mapped[float] = mapped_column(
+        Float,
         nullable=False
     )
 
-    latitude: Mapped[float] = mapped_column(Float)
+    longitude: Mapped[float] = mapped_column(
+        Float,
+        nullable=False
+    )
 
-    longitude: Mapped[float] = mapped_column(Float)
+    capacity_kva: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False
+    )
 
-    status: Mapped[TransformerStatus] = mapped_column(
-        Enum(TransformerStatus),
-        default=TransformerStatus.ACTIVE,
+    households_served: Mapped[int] = mapped_column(
+        Integer,
         nullable=False
     )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
         default=datetime.utcnow
+    )
+
+    poles = relationship(
+        "Pole",
+        back_populates="transformer",
+        cascade="all, delete-orphan"
     )

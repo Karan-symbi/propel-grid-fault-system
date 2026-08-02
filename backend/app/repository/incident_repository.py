@@ -2,6 +2,7 @@ from sqlalchemy.orm import Session
 
 from app.models.incident import Incident
 from app.models.enums import TicketStatus
+from app.models.pole import Pole
 
 
 class IncidentRepository:
@@ -34,3 +35,15 @@ class IncidentRepository:
         db.refresh(incident)
 
         return incident
+
+    def get_pole(
+        self,
+        db: Session,
+        pole_id: int
+    ):
+
+        return (
+            db.query(Pole)
+            .filter(Pole.id == pole_id)
+            .first()
+        )

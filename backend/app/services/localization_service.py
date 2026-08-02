@@ -1,8 +1,14 @@
 from collections import deque
 
-from app.models.enums import FaultType
 from app.repository.network_repository import NetworkRepository
+from app.models.enums import (
+    FaultType,
+    TopologySource
+)
 
+from app.services.topology_inference_service import (
+    TopologyInferenceService
+)
 
 class LocalizationService:
     """
@@ -25,16 +31,32 @@ class LocalizationService:
 
     def __init__(self):
         self.network_repository = NetworkRepository()
+        self.topology_service = TopologyInferenceService()
 
     def localize(self, db, transformer_id: int):
 
-        poles, connections = self.network_repository.get_network(
-            db,
-            transformer_id
+        transformer, poles, connections = (
+            self.network_repository.get_network(
+                db,
+                transformer_id
+            )
         )
 
         if not poles:
             return []
+
+        # -------------------------------------------------
+        # Missing topology
+        # -------------------------------------------------
+
+        if transformer.topology_source == TopologySource.UNKNOWN:
+
+            connections = (
+                self.topology_service.infer_connections(
+                    transformer,
+                    poles
+                )
+            )
 
         pole_lookup = {pole.id: pole for pole in poles}
 

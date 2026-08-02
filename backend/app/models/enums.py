@@ -25,3 +25,12 @@ class VerificationStatus(str, Enum):
     PENDING = "PENDING"
     VERIFIED = "VERIFIED"
     FAILED = "FAILED"
+
+
+# ==========================================================
+# Topology Availability
+# ==========================================================
+
+class TopologySource(str, Enum):
+    RECORDED = "recorded"
+    UNKNOWN = "unknown"

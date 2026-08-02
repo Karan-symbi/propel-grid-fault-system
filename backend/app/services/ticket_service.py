@@ -33,6 +33,11 @@ class TicketService:
             if existing:
                 continue
 
+            downstream_pole = self.repository.get_pole(
+                db,
+                fault["downstream_pole_id"]
+            )
+
             ticket_number = (
                 f"INC-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}-"
                 f"{fault['downstream_pole_id']}"
@@ -42,7 +47,11 @@ class TicketService:
 
                 ticket_number=ticket_number,
 
-                pin_code="560001",
+                pin_code=(
+                    downstream_pole.pincode
+                    if downstream_pole and downstream_pole.pincode
+                    else "UNKNOWN"
+                ),
 
                 fault_type=fault["fault_type"],
 

@@ -1,4 +1,5 @@
 import random
+from app.models.enums import TopologySource
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
@@ -155,6 +156,12 @@ class NetworkService:
                 dt_id=f"D-{i:04d}",
 
                 feeder_id=f"F-{((i - 1) % config.feeders) + 1:02d}",
+
+                topology_source=(
+                    TopologySource.UNKNOWN
+                    if random.random() < config.unknown_topology_ratio
+                    else TopologySource.RECORDED
+                ),
 
                 latitude=12.900000 + random.uniform(0, 0.1),
 
@@ -358,7 +365,12 @@ class NetworkService:
     def _apply_parent_ids(self, db: Session, parent_map):
 
         for child, parent in parent_map.items():
-            child.parent_pole_id = parent.id
+
+            # UNKNOWN transformers have no recorded topology.
+            if child.transformer.topology_source == TopologySource.UNKNOWN:
+                child.parent_pole_id = None
+            else:
+                child.parent_pole_id = parent.id
 
         db.commit()
 
@@ -372,6 +384,10 @@ class NetworkService:
         connections = []
 
         for child, parent in parent_map.items():
+
+            # Don't persist recorded topology for UNKNOWN transformers.
+            if child.transformer.topology_source == TopologySource.UNKNOWN:
+                continue
 
             connection = Connection(
 

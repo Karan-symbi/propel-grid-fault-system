@@ -65,11 +65,21 @@ class NetworkRepository:
         self,
         db: Session,
         transformer_id: int
-    ) -> tuple[list[Pole], list[Connection]]:
+    ):
+
+        transformer = (
+            db.query(Transformer)
+            .filter(
+                Transformer.id == transformer_id
+            )
+            .first()
+        )
 
         poles = (
             db.query(Pole)
-            .filter(Pole.transformer_id == transformer_id)
+            .filter(
+                Pole.transformer_id == transformer_id
+            )
             .all()
         )
 
@@ -85,4 +95,4 @@ class NetworkRepository:
             .all()
         )
 
-        return poles, connections
+        return transformer, poles, connections

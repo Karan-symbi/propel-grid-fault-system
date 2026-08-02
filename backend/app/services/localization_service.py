@@ -10,6 +10,7 @@ from app.services.topology_inference_service import (
     TopologyInferenceService
 )
 
+
 class LocalizationService:
     """
     Finds LIVE -> OFF boundaries by traversing the actual network
@@ -33,9 +34,41 @@ class LocalizationService:
         self.network_repository = NetworkRepository()
         self.topology_service = TopologyInferenceService()
 
+    def get_effective_connections(
+        self,
+        db,
+        transformer,
+        poles
+    ):
+        """
+        Returns the graph used for localization.
+
+        RECORDED topology:
+            persisted Connection rows
+
+        UNKNOWN topology:
+            inferred geometric connections
+
+        This is the single source of truth for graph selection and
+        is shared with SimulatorService, so both agree on what the
+        graph looks like for UNKNOWN-topology transformers.
+        """
+
+        if transformer.topology_source == TopologySource.UNKNOWN:
+
+            return self.topology_service.infer_connections(
+                transformer,
+                poles
+            )
+
+        return self.network_repository.get_connections_by_transformer(
+            db,
+            transformer.id
+        )
+
     def localize(self, db, transformer_id: int):
 
-        transformer, poles, connections = (
+        transformer, poles, _ = (
             self.network_repository.get_network(
                 db,
                 transformer_id
@@ -46,17 +79,21 @@ class LocalizationService:
             return []
 
         # -------------------------------------------------
-        # Missing topology
+        # Effective topology
+        # -------------------------------------------------
+        # Uses recorded Connection rows for RECORDED
+        # transformers and inferred connections for
+        # UNKNOWN transformers.
+        #
+        # This is the single source of truth for graph
+        # selection and is shared with SimulatorService.
         # -------------------------------------------------
 
-        if transformer.topology_source == TopologySource.UNKNOWN:
-
-            connections = (
-                self.topology_service.infer_connections(
-                    transformer,
-                    poles
-                )
-            )
+        connections = self.get_effective_connections(
+            db,
+            transformer,
+            poles
+        )
 
         pole_lookup = {pole.id: pole for pole in poles}
 

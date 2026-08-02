@@ -107,3 +107,58 @@ class NetworkRepository:
             .order_by(Transformer.dt_id)
             .all()
         )
+
+    def get_connections_by_transformer(
+        self,
+        db: Session,
+        transformer_id: int
+    ):
+
+        return (
+            db.query(Connection)
+            .join(
+                Pole,
+                Connection.parent_pole_id == Pole.id
+            )
+            .filter(
+                Pole.transformer_id == transformer_id
+            )
+            .all()
+        )
+
+    def get_poles_lookup(
+        self,
+        db: Session,
+        transformer_id: int
+    ):
+
+        poles = (
+            db.query(Pole)
+            .filter(
+                Pole.transformer_id == transformer_id
+            )
+            .all()
+        )
+
+        return {
+            pole.id: pole
+            for pole in poles
+        }
+
+    def get_connections_by_transformer(
+        self,
+        db: Session,
+        transformer_id: int
+    ):
+
+        return (
+            db.query(Connection)
+            .join(
+                Pole,
+                Connection.parent_pole_id == Pole.id
+            )
+            .filter(
+                Pole.transformer_id == transformer_id
+            )
+            .all()
+        )

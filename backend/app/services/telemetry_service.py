@@ -2,6 +2,7 @@ from app.models.telemetry import Telemetry
 from app.repository.telemetry_repository import TelemetryRepository
 from app.schemas.telemetry import TelemetryRequest
 from app.services.localization_service import LocalizationService
+from app.services.outage_service import OutageService
 from app.services.ticket_service import TicketService
 
 
@@ -10,6 +11,7 @@ class TelemetryService:
     def __init__(self):
         self.repository = TelemetryRepository()
         self.localization_service = LocalizationService()
+        self.outage_service = OutageService()
         self.ticket_service = TicketService()
 
     def process_telemetry(
@@ -94,6 +96,43 @@ class TelemetryService:
             db=db,
             transformer_id=pole.transformer_id
         )
+
+        # ------------------------------------------------
+        # Scheduled Outage Filtering
+        # ------------------------------------------------
+        # No faults -> nothing to filter, skip the outage service call.
+
+        if not faults:
+
+            return {
+                "message": "Telemetry processed successfully.",
+                "pole": pole.pole_id,
+                "event": request.event,
+                "seq": request.seq,
+                "faults_detected": 0,
+                "tickets_created": 0,
+                "faults": []
+            }
+
+        # Check once instead of once per fault, since the answer
+        # is identical for every fault on this transformer/timestamp.
+
+        scheduled = self.outage_service.is_scheduled_outage(
+            transformer_id=pole.transformer_id,
+            timestamp=telemetry.timestamp,
+        )
+
+        if scheduled:
+
+            return {
+                "message": "Scheduled outage detected. Ticket creation skipped.",
+                "pole": pole.pole_id,
+                "event": request.event,
+                "seq": request.seq,
+                "faults_detected": 0,
+                "tickets_created": 0,
+                "faults": []
+            }
 
         # ------------------------------------------------
         # Create Tickets

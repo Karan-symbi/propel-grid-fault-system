@@ -75,15 +75,37 @@ class Pole(Base):
     # ==========================================================
     # Network Topology
     # ==========================================================
+    # NOTE: `seq_on_line` is creation order only (for debugging /
+    # deterministic generation), NOT the electrical topology.
+    # The real network structure is represented by:
+    #   - parent_pole_id (department business ID of the parent)
+    #   - branch_id (which branch this pole belongs to)
+    #   - depth (distance from the transformer)
+    #   - the Connection table (used by localization/graph traversal)
+    # From Step 1B onward, localization must use Connection / the
+    # graph, never seq_on_line.
 
     seq_on_line: Mapped[int | None] = mapped_column(
         Integer,
         nullable=True
     )
 
-    parent_pole_id: Mapped[str | None] = mapped_column(
-        String(20),
-        nullable=True
+    parent_pole_id: Mapped[int | None] = mapped_column(
+        ForeignKey("poles.id"),
+        nullable=True,
+        index=True
+    )
+
+    branch_id: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        index=True
+    )
+
+    depth: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        nullable=False
     )
 
     pole_type: Mapped[str] = mapped_column(

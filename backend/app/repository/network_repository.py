@@ -55,3 +55,34 @@ class NetworkRepository:
         db.commit()
 
         return connections
+
+    # ==========================================================
+    # Step 2: single call that returns everything Localization
+    # needs for one transformer - avoids two separate round trips
+    # ==========================================================
+
+    def get_network(
+        self,
+        db: Session,
+        transformer_id: int
+    ) -> tuple[list[Pole], list[Connection]]:
+
+        poles = (
+            db.query(Pole)
+            .filter(Pole.transformer_id == transformer_id)
+            .all()
+        )
+
+        connections = (
+            db.query(Connection)
+            .join(
+                Pole,
+                Connection.parent_pole_id == Pole.id
+            )
+            .filter(
+                Pole.transformer_id == transformer_id
+            )
+            .all()
+        )
+
+        return poles, connections

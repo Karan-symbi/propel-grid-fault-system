@@ -18,12 +18,16 @@ class NetworkService:
     # ==========================================================
     # Main Function
     # ==========================================================
+    # Named `generate_network` (no underscore) to match the call
+    # in app/api/routes/network.py: service.generate_network(...)
 
     def generate_network(self, db: Session, config):
 
         print("Generating transformers...")
 
-        transformers = self.generate_transformers(config)
+        transformers = self._generate_transformers(config)
+
+        print("Saving transformers...")
 
         transformers = self.repository.save_transformers(
             db,
@@ -36,10 +40,12 @@ class NetworkService:
 
         print("Generating poles...")
 
-        poles = self.generate_poles(
+        poles = self._generate_poles(
             transformers,
             config
         )
+
+        print("Saving poles...")
 
         poles = self.repository.save_poles(
             db,
@@ -52,10 +58,12 @@ class NetworkService:
 
         print("Generating connections...")
 
-        connections = self.generate_connections(
+        connections = self._generate_connections(
             db,
             transformers
         )
+
+        print("Saving connections...")
 
         self.repository.save_connections(
             db,
@@ -63,6 +71,20 @@ class NetworkService:
         )
 
         print(f"{len(connections)} connections saved.")
+
+        # ------------------------------------------------------
+
+        self._print_generation_summary(
+            transformers,
+            poles,
+            connections
+        )
+
+        # Step 1A:
+        # Stub only.
+        # Step 1C will print a real tree.
+
+        self._print_ascii_tree()
 
         # ------------------------------------------------------
 
@@ -77,7 +99,7 @@ class NetworkService:
     # Generate Transformers
     # ==========================================================
 
-    def generate_transformers(self, config):
+    def _generate_transformers(self, config):
 
         transformers = []
 
@@ -112,7 +134,7 @@ class NetworkService:
     # Generate Poles
     # ==========================================================
 
-    def generate_poles(
+    def _generate_poles(
         self,
         transformers,
         config
@@ -194,7 +216,7 @@ class NetworkService:
     # Generate Connections
     # ==========================================================
 
-    def generate_connections(
+    def _generate_connections(
         self,
         db: Session,
         transformers
@@ -229,3 +251,38 @@ class NetworkService:
                 connections.append(connection)
 
         return connections
+
+    # ==========================================================
+    # Generation Summary
+    # ==========================================================
+
+    def _print_generation_summary(
+        self,
+        transformers,
+        poles,
+        connections
+    ):
+
+        print("\n==============================")
+
+        print("NETWORK GENERATION SUMMARY")
+
+        print("==============================")
+
+        print(f"Transformers : {len(transformers)}")
+
+        print(f"Poles        : {len(poles)}")
+
+        print(f"Connections  : {len(connections)}")
+
+        print("==============================\n")
+
+    # ==========================================================
+    # ASCII Tree
+    # ==========================================================
+
+    def _print_ascii_tree(self):
+
+        print(
+            "\nASCII tree printing will be added in Step 1C.\n"
+        )

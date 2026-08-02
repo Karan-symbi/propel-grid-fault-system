@@ -96,3 +96,14 @@ class NetworkRepository:
         )
 
         return transformer, poles, connections
+
+    def get_transformers(
+        self,
+        db: Session
+    ) -> list[Transformer]:
+
+        return (
+            db.query(Transformer)
+            .order_by(Transformer.dt_id)
+            .all()
+        )

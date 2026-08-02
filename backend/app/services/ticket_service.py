@@ -6,13 +6,14 @@ from app.models.enums import (
     VerificationStatus,
 )
 from app.repository.incident_repository import IncidentRepository
+from app.services.incident_summary_service import IncidentSummaryService
 
 
 class TicketService:
 
     def __init__(self):
         self.repository = IncidentRepository()
-
+        self.summary_service = IncidentSummaryService()
     def create_tickets(
         self,
         db,
@@ -74,6 +75,75 @@ class TicketService:
                 incident
             )
 
-            created_incidents.append(incident)
+            summary = self.summary_service.generate_summary(
+                {
+                    "fault_type": fault["fault_type"],
+                    "upstream_pole": fault["upstream_pole"],
+                    "downstream_pole": fault["downstream_pole"],
+                    "confidence": fault["confidence"],
+                    "topology_source": transformer.topology_source.value,
+                    "decision_source": "Deterministic localization engine"
+                }
+            )
 
+            incident.summary = summary
+
+            incident = self.repository.update_incident(
+                db,
+                incident
+            )
+
+            created_incidents.append(incident)
         return created_incidents
+
+    def get_incidents(
+        self,
+        db
+    ):
+
+        return self.repository.get_incidents(db)
+
+    def get_open_incidents(
+        self,
+        db,
+        transformer
+    ):
+
+        return self.repository.get_open_incidents_by_transformer(
+            db=db,
+            transformer_id=transformer.id
+        )
+
+    def verify_incidents(
+        self,
+        db,
+        transformer
+    ):
+
+        incidents = self.get_open_incidents(
+            db=db,
+            transformer=transformer
+        )
+
+        verified = []
+
+        for incident in incidents:
+
+            downstream_pole = self.repository.get_pole(
+                db,
+                incident.downstream_pole_id
+            )
+
+            if (
+                downstream_pole
+                and downstream_pole.is_energized
+            ):
+
+                incident = self.repository.verify_incident(
+                    db,
+                    incident
+                )
+
+                verified.append(incident)
+
+        return verified

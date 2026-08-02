@@ -4,7 +4,7 @@ from app.schemas.telemetry import TelemetryRequest
 from app.services.localization_service import LocalizationService
 from app.services.outage_service import OutageService
 from app.services.ticket_service import TicketService
-
+from app.models.enums import TelemetryEvent
 
 class TelemetryService:
 
@@ -88,19 +88,33 @@ class TelemetryService:
             telemetry
         )
 
-        # ------------------------------------------------
-        # Run Localization Algorithm
-        # ------------------------------------------------
+        if request.event == TelemetryEvent.POWER_RESTORED:
+
+            return self._handle_power_restored(
+                db=db,
+                pole=pole,
+                request=request
+            )
+
+        return self._handle_fault_processing(
+            db=db,
+            pole=pole,
+            telemetry=telemetry,
+            request=request
+        )
+
+    def _handle_fault_processing(
+        self,
+        db,
+        pole,
+        telemetry,
+        request
+    ):
 
         faults = self.localization_service.localize(
             db=db,
             transformer_id=pole.transformer_id
         )
-
-        # ------------------------------------------------
-        # Scheduled Outage Filtering
-        # ------------------------------------------------
-        # No faults -> nothing to filter, skip the outage service call.
 
         if not faults:
 
@@ -113,9 +127,6 @@ class TelemetryService:
                 "tickets_created": 0,
                 "faults": []
             }
-
-        # Check once instead of once per fault, since the answer
-        # is identical for every fault on this transformer/timestamp.
 
         scheduled = self.outage_service.is_scheduled_outage(
             transformer_id=pole.transformer_id,
@@ -134,19 +145,11 @@ class TelemetryService:
                 "faults": []
             }
 
-        # ------------------------------------------------
-        # Create Tickets
-        # ------------------------------------------------
-
         tickets = self.ticket_service.create_tickets(
             db=db,
             transformer=pole.transformer,
             faults=faults
         )
-
-        # ------------------------------------------------
-        # Response
-        # ------------------------------------------------
 
         return {
             "message": "Telemetry processed successfully.",
@@ -157,3 +160,29 @@ class TelemetryService:
             "tickets_created": len(tickets),
             "faults": faults
         }
+
+    def _handle_power_restored(
+        self,
+        db,
+        pole,
+        request
+    ):
+
+        verified = self.ticket_service.verify_incidents(
+            db=db,
+            transformer=pole.transformer
+        )
+
+        return {
+            "message": "Power restored processed.",
+            "pole": pole.pole_id,
+            "event": request.event,
+            "verified_tickets": len(verified)
+        }
+
+    def get_latest_telemetry(
+        self,
+        db
+    ):
+
+        return self.repository.get_latest_telemetry(db)

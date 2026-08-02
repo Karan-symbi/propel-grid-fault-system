@@ -29,3 +29,9 @@ def receive_telemetry(
             status_code=404,
             detail=str(e)
         )
+
+@router.get("/latest")
+def get_latest_telemetry(
+    db: Session = Depends(get_db)
+):
+    return service.get_latest_telemetry(db)

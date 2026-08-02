@@ -59,6 +59,12 @@ class Incident(Base):
         nullable=False
     )
 
+    summary: Mapped[str] = mapped_column(
+        String(1000),
+        nullable=False,
+        default=""
+    )
+
     status: Mapped[TicketStatus] = mapped_column(
         Enum(TicketStatus),
         default=TicketStatus.OPEN,

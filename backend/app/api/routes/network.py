@@ -22,3 +22,19 @@ def generate_network(
         db=db,
         config=request
     )
+
+@router.get("/transformers")
+def get_transformers(
+    db: Session = Depends(get_db)
+):
+    return service.get_transformers(db)
+
+@router.get("/{transformer_id}")
+def get_network(
+    transformer_id: int,
+    db: Session = Depends(get_db)
+):
+    return service.get_network(
+        db,
+        transformer_id
+    )

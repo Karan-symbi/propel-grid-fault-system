@@ -49,3 +49,19 @@ class TelemetryRepository:
         db.refresh(pole)
 
         return pole
+
+
+    def get_latest_telemetry(
+        self,
+        db: Session,
+        limit: int = 100
+    ):
+
+        return (
+            db.query(Telemetry)
+            .order_by(
+                Telemetry.timestamp.desc()
+            )
+            .limit(limit)
+            .all()
+        )

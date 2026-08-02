@@ -144,7 +144,31 @@ class NetworkService:
     # ==========================================================
     # Generate Transformers
     # ==========================================================
+    def get_transformers(
+        self,
+        db: Session
+    ):
 
+        return self.repository.get_transformers(db)
+    
+    def get_network(
+        self,
+        db: Session,
+        transformer_id: int
+    ):
+
+        transformer, poles, connections = (
+            self.repository.get_network(
+                db,
+                transformer_id
+            )
+        )
+
+        return {
+            "transformer": transformer,
+            "poles": poles,
+            "connections": connections
+        }
     def _generate_transformers(self, config):
 
         transformers = []

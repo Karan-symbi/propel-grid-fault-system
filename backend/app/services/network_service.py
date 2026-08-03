@@ -1,3 +1,4 @@
+import math
 import random
 from app.models.enums import TopologySource
 from dataclasses import dataclass
@@ -230,13 +231,20 @@ class NetworkService:
                 config.avg_poles_per_transformer + 10
             )
 
+            # Bearing tracker: Python id(pole) -> outgoing bearing in radians
+            bearings = {}
+
             root = self._new_pole(
                 transformer,
                 seq=1,
                 branch_id=0,
                 depth=0,
-                config=config
+                config=config,
+                is_root=True,
             )
+
+            # Assign a random initial bearing for the trunk
+            bearings[id(root)] = random.uniform(0, 2 * math.pi)
 
             connected = [root]
             all_poles.append(root)
@@ -278,13 +286,26 @@ class NetworkService:
                     branch_counter += 1
                     forks_used += 1
 
+                    # Diverge 40-80° from parent's heading
+                    parent_bearing = bearings.get(
+                        id(fork_parent),
+                        random.uniform(0, 2 * math.pi),
+                    )
+                    fork_angle = random.uniform(
+                        math.radians(40), math.radians(80)
+                    ) * random.choice([-1, 1])
+                    child_bearing = parent_bearing + fork_angle
+
                     child = self._new_pole(
                         transformer,
                         seq=len(all_poles) + 1,
                         branch_id=branch_counter,
                         depth=fork_parent.depth + 1,
-                        config=config
+                        config=config,
+                        parent_pole=fork_parent,
+                        bearing=child_bearing,
                     )
+                    bearings[id(child)] = child_bearing
 
                     parent_map[child] = fork_parent
                     connected.append(child)
@@ -301,13 +322,25 @@ class NetworkService:
                 else:
                     parent = current_branch.tip
 
+                    # Continue roughly the same heading ± 15°
+                    parent_bearing = bearings.get(
+                        id(parent),
+                        random.uniform(0, 2 * math.pi),
+                    )
+                    child_bearing = parent_bearing + random.uniform(
+                        math.radians(-15), math.radians(15)
+                    )
+
                     child = self._new_pole(
                         transformer,
                         seq=len(all_poles) + 1,
                         branch_id=current_branch.branch_id,
                         depth=parent.depth + 1,
-                        config=config
+                        config=config,
+                        parent_pole=parent,
+                        bearing=child_bearing,
                     )
+                    bearings[id(child)] = child_bearing
 
                     parent_map[child] = parent
                     connected.append(child)
@@ -332,12 +365,34 @@ class NetworkService:
 
         return all_poles, parent_map, branch_summaries
 
-    def _new_pole(self, transformer, seq, branch_id, depth, config):
+    def _new_pole(
+        self, transformer, seq, branch_id, depth, config,
+        parent_pole=None, bearing=None, is_root=False,
+    ):
 
         has_device = (
             random.random()
             <= config.device_coverage
         )
+
+        # -------------------------------------------------------
+        # Geographic coordinate generation:
+        #   root  → placed at transformer location
+        #   child → offset from parent by (distance, bearing)
+        # -------------------------------------------------------
+
+        if is_root or parent_pole is None:
+            lat = transformer.latitude
+            lng = transformer.longitude
+        else:
+            # 15–35 meter span between adjacent poles
+            distance = random.uniform(15, 35)
+            dlat = distance * math.cos(bearing) / 111_320
+            dlng = distance * math.sin(bearing) / (
+                111_320 * math.cos(math.radians(parent_pole.latitude))
+            )
+            lat = parent_pole.latitude + dlat
+            lng = parent_pole.longitude + dlng
 
         return Pole(
 
@@ -347,11 +402,9 @@ class NetworkService:
 
             feeder_id=transformer.feeder_id,
 
-            latitude=transformer.latitude +
-            random.uniform(-0.003, 0.003),
+            latitude=lat,
 
-            longitude=transformer.longitude +
-            random.uniform(-0.003, 0.003),
+            longitude=lng,
 
             seq_on_line=seq,  # creation order only, not topology
 

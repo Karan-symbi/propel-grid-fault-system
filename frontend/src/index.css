@@ -1,0 +1,117 @@
+@import "tailwindcss";
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+/* ============================================
+   Propel Grid — Light Theme Design Tokens
+   Industry SaaS dashboard aesthetic
+   (Linear / Datadog / Grafana light mode)
+   ============================================ */
+
+@theme {
+  /* Base surfaces — off-white base, white cards for depth */
+  --color-grid-bg: #F0F2F5;
+  --color-grid-surface: #FFFFFF;
+  --color-grid-surface-alt: #F7F8FA;
+
+  /* Borders */
+  --color-grid-border: #E2E5EA;
+  --color-grid-border-hover: #CBD2DA;
+
+  /* Typography — dark slate, NOT pure black */
+  --color-grid-text: #1A202C;
+  --color-grid-text-muted: #4A5568;
+  --color-grid-text-dim: #718096;
+
+  /* Accent — strong blue readable on white */
+  --color-grid-accent: #2563EB;
+  --color-grid-accent-hover: #1D4ED8;
+
+  /* Semantic colors — adjusted saturation for light backgrounds */
+  --color-grid-success: #059669;
+  --color-grid-warning: #D97706;
+  --color-grid-danger: #DC2626;
+  --color-grid-info: #0891B2;
+
+  /* Sidebar — clean white with subtle active/hover states */
+  --color-sidebar-bg: #FFFFFF;
+  --color-sidebar-active: #EFF6FF;
+  --color-sidebar-hover: #F7F8FA;
+
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+}
+
+/* ============================================
+   Global Resets
+   ============================================ */
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-grid-bg);
+  color: var(--color-grid-text);
+}
+
+/* ============================================
+   React Leaflet / Map Overrides
+   ============================================ */
+
+.react-flow__background {
+  background-color: var(--color-grid-surface) !important;
+}
+
+.react-flow__minimap {
+  background-color: var(--color-grid-surface) !important;
+}
+
+.react-flow__controls button {
+  background-color: var(--color-grid-surface) !important;
+  color: var(--color-grid-text) !important;
+  border-color: var(--color-grid-border) !important;
+}
+
+.react-flow__controls button:hover {
+  background-color: var(--color-grid-surface-alt) !important;
+}
+
+/* ============================================
+   Scrollbar — subtle on light bg
+   ============================================ */
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-grid-bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-grid-border-hover);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-grid-text-dim);
+}
+
+/* ============================================
+   Card shadow utility — premium SaaS depth
+   ============================================ */
+
+.card-shadow {
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.06), 0 1px 2px -1px rgba(0, 0, 0, 0.04);
+}
+
+.card-shadow-md {
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.06), 0 2px 4px -2px rgba(0, 0, 0, 0.04);
+}

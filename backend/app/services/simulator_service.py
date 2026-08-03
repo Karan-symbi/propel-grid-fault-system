@@ -11,6 +11,8 @@ from app.schemas.simulator import (
 from app.schemas.telemetry import TelemetryRequest
 from app.services.localization_service import LocalizationService
 from app.services.telemetry_service import TelemetryService
+from app.models.telemetry import Telemetry
+from collections import deque
 
 
 class SimulatorService:
@@ -75,31 +77,98 @@ class SimulatorService:
                 "validated": False,
             }
 
-        telemetry = TelemetryRequest(
+        # ----------------------------------------------------------
+        # 1. Fetch effective connections for traversal
+        # ----------------------------------------------------------
 
-            device_id=pole.device_id,
-
-            pole_id=pole.pole_id,
-
-            event=TelemetryEvent.POWER_LOST.value,
-
-            energized=False,
-
-            ts=datetime.now(timezone.utc),
-
-            seq=pole.last_seq + 1,
-
-            battery_mv=3700,
-
-            rssi=-65,
-
-            firmware="simulator"
-
+        transformer, poles, _ = self.network_repository.get_network(
+            db, pole.transformer_id
         )
 
-        result = self.telemetry_service.process_telemetry(
-            db,
-            telemetry
+        connections = self.localization_service.get_effective_connections(
+            db, transformer, poles
+        )
+        pole_lookup = {p.id: p for p in poles}
+
+        adjacency = {}
+        for conn in connections:
+            adjacency.setdefault(conn.parent_pole_id, []).append(conn)
+
+        # ----------------------------------------------------------
+        # 2. Traverse downstream to find all affected poles
+        # ----------------------------------------------------------
+
+        downstream_poles = []
+        queue = deque([pole])
+        visited = {pole.id}
+
+        while queue:
+            current = queue.popleft()
+            downstream_poles.append(current)
+
+            for conn in adjacency.get(current.id, []):
+                child = pole_lookup.get(conn.child_pole_id)
+                if child and child.id not in visited:
+                    visited.add(child.id)
+                    queue.append(child)
+
+        # ----------------------------------------------------------
+        # 3. Apply telemetry to the entire subtree FIRST
+        # ----------------------------------------------------------
+
+        ts = datetime.now(timezone.utc)
+        root_request = None
+        root_telemetry_obj = None
+
+        for p in downstream_poles:
+
+            new_seq = p.last_seq + 1
+
+            self.telemetry_repository.update_pole_state(
+                db=db,
+                pole=p,
+                energized=False,
+                seq=new_seq,
+                event=TelemetryEvent.POWER_LOST.value,
+                timestamp=ts
+            )
+
+            t_req = TelemetryRequest(
+                device_id=p.device_id or f"sim-{p.pole_id}",
+                pole_id=p.pole_id,
+                event=TelemetryEvent.POWER_LOST.value,
+                energized=False,
+                ts=ts,
+                seq=new_seq,
+                battery_mv=3700,
+                rssi=-65,
+                firmware="simulator"
+            )
+
+            t_obj = Telemetry(
+                pole_id=p.id,
+                device_id=t_req.device_id,
+                event=t_req.event,
+                energized=t_req.energized,
+                seq=t_req.seq,
+                battery_mv=t_req.battery_mv,
+                rssi=t_req.rssi,
+                firmware=t_req.firmware,
+                timestamp=t_req.ts
+            )
+
+            self.telemetry_repository.save_telemetry(db, t_obj)
+
+            if p.id == pole.id:
+                root_request = t_req
+                root_telemetry_obj = t_obj
+
+        # ----------------------------------------------------------
+        # 4. Invoke localization pipeline ONCE after all updates
+        # ----------------------------------------------------------
+
+        result = self.telemetry_service._handle_fault_processing(
+            db, pole, root_telemetry_obj, root_request
         )
 
         faults = result.get("faults", [])

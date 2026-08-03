@@ -129,6 +129,7 @@ class TelemetryService:
             }
 
         scheduled = self.outage_service.is_scheduled_outage(
+            db=db,
             transformer_id=pole.transformer_id,
             timestamp=telemetry.timestamp,
         )

@@ -108,6 +108,19 @@ class NetworkRepository:
             .all()
         )
 
+    def get_transformers_by_feeder(
+        self,
+        db: Session,
+        feeder_id: str
+    ) -> list[Transformer]:
+        """Return all transformers that share the given feeder_id."""
+
+        return (
+            db.query(Transformer)
+            .filter(Transformer.feeder_id == feeder_id)
+            .all()
+        )
+
     def get_connections_by_transformer(
         self,
         db: Session,
@@ -144,21 +157,3 @@ class NetworkRepository:
             pole.id: pole
             for pole in poles
         }
-
-    def get_connections_by_transformer(
-        self,
-        db: Session,
-        transformer_id: int
-    ):
-
-        return (
-            db.query(Connection)
-            .join(
-                Pole,
-                Connection.parent_pole_id == Pole.id
-            )
-            .filter(
-                Pole.transformer_id == transformer_id
-            )
-            .all()
-        )

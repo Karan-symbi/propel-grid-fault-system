@@ -17,6 +17,8 @@ class FaultType(str, Enum):
 
 class TicketStatus(str, Enum):
     OPEN = "OPEN"
+    ACKNOWLEDGED = "ACKNOWLEDGED"
+    CREW_ASSIGNED = "CREW_ASSIGNED"
     IN_PROGRESS = "IN_PROGRESS"
     RESOLVED = "RESOLVED"
 

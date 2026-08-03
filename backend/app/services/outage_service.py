@@ -1,20 +1,30 @@
 from datetime import datetime
 
+from app.repository.outage_repository import OutageRepository
+
 
 class OutageService:
     """
-    Mock scheduled outage service.
+    Scheduled outage service.
 
-    Later this can call the utility's maintenance API or
-    check a database table.
+    Queries the scheduled_outages table to determine whether a
+    given telemetry event falls inside a planned maintenance window,
+    including a 30-minute grace period past the nominal end time
+    (real shutdowns always overrun slightly).
     """
+
+    def __init__(self):
+        self.repository = OutageRepository()
 
     def is_scheduled_outage(
         self,
+        db,
         transformer_id: int,
         timestamp: datetime,
     ) -> bool:
 
-        # Placeholder implementation.
-        # For now, assume there are no scheduled outages.
-        return False
+        return self.repository.is_scheduled_outage(
+            db=db,
+            transformer_id=transformer_id,
+            timestamp=timestamp,
+        )

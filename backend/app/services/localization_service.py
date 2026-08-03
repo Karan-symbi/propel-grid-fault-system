@@ -28,6 +28,13 @@ class LocalizationService:
     child in any Connection row), not by trusting seq_on_line==1 or
     any other convention - this keeps the algorithm correct even if
     generation logic changes later.
+
+    DT_FAULT / FEEDER_FAULT (Item 1):
+    If a root pole is dark (no live upstream pole in the BFS tree),
+    the Transformer is treated as a virtual always-live parent.
+    A root-goes-dark event is a DT_FAULT. If every transformer on
+    the same feeder simultaneously shows DT_FAULT, the set is
+    collapsed into a single FEEDER_FAULT.
     """
 
     def __init__(self):
@@ -97,7 +104,7 @@ class LocalizationService:
 
         pole_lookup = {pole.id: pole for pole in poles}
 
-        # adjacency: parent_pole_id -> list of (child_pole_id, connection)
+        # adjacency: parent_pole_id -> list of connections
         adjacency = {}
         child_ids = set()
 
@@ -122,6 +129,22 @@ class LocalizationService:
 
         for root in roots:
 
+            # -------------------------------------------------
+            # Item 1: DT_FAULT blind spot check
+            # -------------------------------------------------
+            # Treat the transformer as a virtual always-live node.
+            # If the root pole itself is dark, no BFS can find a
+            # LIVE->OFF edge inside the tree, so we'd emit nothing.
+            # Detect that boundary explicitly here.
+            # -------------------------------------------------
+            if not root.is_energized:
+                incidents.append(self._make_dt_fault(root, transformer))
+                # Mark the entire subtree visited so the BFS below
+                # doesn't double-report edges inside a dark DT.
+                visited.add(root.id)
+                self._mark_subtree_visited(root.id, adjacency, visited)
+                continue
+
             queue = deque([root])
             visited.add(root.id)
 
@@ -141,6 +164,12 @@ class LocalizationService:
                     # LIVE -> OFF boundary found
                     # -----------------------------------------
                     if current.is_energized and not child.is_energized:
+
+                        # Item 3: sensor-ambiguity confidence modifier
+                        confidence = conn.confidence
+                        if not current.has_device or not child.has_device:
+                            confidence = round(confidence * 0.7, 4)
+
                         fault_type = self._detect_fault_type(
                             child.id,
                             adjacency,
@@ -152,7 +181,7 @@ class LocalizationService:
                             "upstream_pole": current.pole_id,
                             "downstream_pole_id": child.id,
                             "downstream_pole": child.pole_id,
-                            "confidence": conn.confidence,
+                            "confidence": confidence,
                         })
 
                         # Don't traverse further down a branch that's
@@ -167,7 +196,111 @@ class LocalizationService:
 
                     queue.append(child)
 
+        # -------------------------------------------------
+        # Item 1: FEEDER_FAULT collapse
+        # -------------------------------------------------
+        # If every transformer on the same feeder_id is
+        # simultaneously dark (all roots produced DT_FAULT),
+        # collapse into a single FEEDER_FAULT.
+        # -------------------------------------------------
+        incidents = self._collapse_feeder_faults(
+            db, transformer, incidents
+        )
+
         return incidents
+
+    # ----------------------------------------------------------
+    # Item 1 helpers
+    # ----------------------------------------------------------
+
+    def _make_dt_fault(self, root_pole, transformer):
+        """
+        Synthetic incident for a dark root pole.
+        The transformer is the virtual upstream node; the root
+        pole is both the first (and only) dark pole we know about.
+        upstream_pole_id == downstream_pole_id is the sentinel
+        that means 'the boundary is at the transformer itself'.
+        """
+        return {
+            "fault_type": FaultType.DT_FAULT.value,
+            "upstream_pole_id": root_pole.id,
+            "upstream_pole": root_pole.pole_id,
+            "downstream_pole_id": root_pole.id,
+            "downstream_pole": root_pole.pole_id,
+            "confidence": 0.9,
+            "feeder_id": transformer.feeder_id,
+            "_dt_id": transformer.dt_id,
+        }
+
+    def _collapse_feeder_faults(self, db, transformer, incidents):
+        """
+        After localization, check whether every transformer on the
+        same feeder is simultaneously dark. If so, promote all
+        DT_FAULTs for that feeder into a single FEEDER_FAULT.
+
+        Only runs when the current transformer produced at least one
+        DT_FAULT — avoids a DB query on every normal fault cycle.
+        """
+        dt_faults = [i for i in incidents
+                     if i.get("fault_type") == FaultType.DT_FAULT.value]
+
+        if not dt_faults:
+            return incidents
+
+        feeder_id = transformer.feeder_id
+
+        # Fetch all transformers on the same feeder
+        all_on_feeder = (
+            self.network_repository.get_transformers_by_feeder(
+                db, feeder_id
+            )
+        )
+
+        if not all_on_feeder:
+            return incidents
+
+        # Check whether every OTHER transformer on the feeder also
+        # has a dark root at this moment.
+        for sibling in all_on_feeder:
+            if sibling.id == transformer.id:
+                continue
+
+            _, sibling_poles, _ = self.network_repository.get_network(
+                db, sibling.id
+            )
+
+            if not sibling_poles:
+                continue
+
+            sibling_connections = self.get_effective_connections(
+                db, sibling, sibling_poles
+            )
+            sibling_child_ids = {c.child_pole_id for c in sibling_connections}
+            sibling_roots = [p for p in sibling_poles
+                             if p.id not in sibling_child_ids]
+
+            # If any sibling root is still live, not a feeder fault
+            if any(r.is_energized for r in sibling_roots):
+                return incidents
+
+        # Every transformer on this feeder is dark -> FEEDER_FAULT
+        non_dt = [i for i in incidents
+                  if i.get("fault_type") != FaultType.DT_FAULT.value]
+
+        feeder_incident = {
+            "fault_type": FaultType.FEEDER_FAULT.value,
+            "upstream_pole_id": dt_faults[0]["upstream_pole_id"],
+            "upstream_pole": dt_faults[0]["upstream_pole"],
+            "downstream_pole_id": dt_faults[0]["downstream_pole_id"],
+            "downstream_pole": dt_faults[0]["downstream_pole"],
+            "confidence": 0.95,
+        }
+
+        return non_dt + [feeder_incident]
+
+    # ----------------------------------------------------------
+    # Core traversal helpers (unchanged from original)
+    # ----------------------------------------------------------
 
     def _mark_subtree_visited(self, pole_id, adjacency, visited):
         """Iterative (non-recursive) traversal to mark every pole

@@ -1,7 +1,8 @@
+from app.api.routes import incidents
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
-
+from app.schemas.incident import IncidentResponse
 from app.database.connection import get_db
 from app.models.enums import TicketStatus
 from app.repository.incident_repository import IncidentRepository
@@ -26,12 +27,44 @@ _MANUAL_ALLOWED = {TicketStatus.ACKNOWLEDGED, TicketStatus.CREW_ASSIGNED}
 class StatusUpdateRequest(BaseModel):
     status: TicketStatus
 
-
-@router.get("/")
+@router.get("/", response_model=list[IncidentResponse])
 def get_incidents(
     db: Session = Depends(get_db)
 ):
-    return service.get_incidents(db)
+    incidents = service.get_incidents(db)
+
+    return [
+        IncidentResponse(
+            id=i.id,
+            ticket_number=i.ticket_number,
+            pin_code=i.pin_code,
+            fault_type=i.fault_type.value,
+            transformer_id=i.transformer_id,
+
+            upstream_pole_id=i.upstream_pole_id,
+            downstream_pole_id=i.downstream_pole_id,
+
+            upstream_pole=i.upstream_pole.pole_id,
+            downstream_pole=i.downstream_pole.pole_id,
+
+            confidence=i.confidence,
+
+            summary=i.summary,
+
+            executive_summary=i.executive_summary,
+            probable_root_cause=i.probable_root_cause,
+            customer_impact=i.customer_impact,
+            recommended_action=i.recommended_action,
+            ai_priority=i.ai_priority,
+
+            status=i.status.value,
+            verification_status=i.verification_status.value,
+
+            detected_at=i.detected_at,
+            resolved_at=i.resolved_at,
+        )
+        for i in incidents
+    ]
 
 
 @router.patch("/{incident_id}/status")

@@ -8,6 +8,8 @@ export interface Incident {
   transformer_id: number
   upstream_pole_id: number
   downstream_pole_id: number
+  upstream_pole: string
+  downstream_pole: string
   confidence: number
   summary: string
   status: string

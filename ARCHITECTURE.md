@@ -145,3 +145,54 @@ TicketService.create_tickets()
 | `summary` | String(1000), not null | Always (JSON or template) |
 
 Fields are written once at creation — never on read. See [AI-WORKFLOW.md](AI-WORKFLOW.md) for full retry/fallback specification.
+
+## Data Flow
+
+```mermaid
+graph TD
+    Device[Pole Device] -->|POST /telemetry| TelemetryIngest[Telemetry Ingestion]
+    TelemetryIngest -->|dedup / ordering check| TelemetryService[TelemetryService]
+    TelemetryService -->|BFS / topology resolution| LocalizationService[LocalizationService]
+    LocalizationService -->|dedup guard / ticket creation| TicketService[TicketService]
+    TicketService -->|Gemini / fallback| IncidentSummaryService[IncidentSummaryService]
+    IncidentSummaryService -->|Incident stored| DB[(PostgreSQL)]
+    DB -->|GET /incidents| API[API Endpoints]
+    API --> Frontend[Frontend Dashboard / Network / Incidents]
+    Frontend --> Operator[Operator]
+```
+
+## API Surface
+
+| Method | Path | Purpose | Request Shape | Response Shape |
+|---|---|---|---|---|
+| GET | `/incidents/` | List all incidents | `status`, `transformer_id` (query) | `list[IncidentResponse]` |
+| PATCH | `/incidents/{incident_id}/status` | Manual status update | `IncidentStatusUpdate` | `IncidentResponse` |
+| POST | `/network/generate` | Generate synthetic network | `NetworkGenerationRequest` | Success message |
+| GET | `/network/transformers` | List transformers | (none) | `list[TransformerResponse]` |
+| GET | `/network/{transformer_id}` | Get specific network detail | (none) | `NetworkDetailResponse` |
+| GET | `/scheduled-outages/` | List scheduled outages | `from`, `to` (query) | `list[ScheduledOutageResponse]` |
+| POST | `/simulate/span-fault` | Simulate span fault | `SpanFaultRequest` | Simulator result |
+| POST | `/simulate/restore` | Simulate power restoration | `RestoreRequest` | Simulator result |
+| POST | `/simulate/device-failure` | Simulate device failure | `DeviceFailureRequest` | Simulator result |
+| POST | `/simulate/duplicate-telemetry` | Simulate dup. telemetry | `DuplicateTelemetryRequest` | Simulator result |
+| POST | `/simulate/out-of-order-telemetry` | Simulate out of order telemetry | `OutOfOrderTelemetryRequest` | Simulator result |
+| POST | `/simulate/dt-fault` | Simulate transformer fault | `DtFaultRequest` | Simulator result |
+| POST | `/simulate/feeder-fault` | Simulate feeder fault | `FeederFaultRequest` | Simulator result |
+| GET | `/stats/` | Get dashboard aggregate statistics | (none) | Aggregate stat counters |
+| POST | `/telemetry/` | Receive telemetry event | `TelemetryRequest` | Processing status / result |
+| GET | `/telemetry/latest` | Latest telemetry records | (none) | `list[TelemetryResponse]` |
+
+## Noise Handling
+
+Propel Grid is designed to handle messy real-world data gracefully:
+
+- **Duplicate Telemetry**: Detected and rejected via a sequence-based check in `TelemetryService`. Each incoming message's `sequence_number` is checked against the last processed sequence for that device. If it's less than or equal, the message is dropped.
+- **Out-of-Order / Stale Telemetry**: The system explicitly handles stale 'restore' messages so they don't overwrite a newer 'fault' state (stale-restore-doesn't-win logic). Telemetry timestamps are the source of truth, not ingestion time.
+- **Clock Skew Tolerance**: The system tolerates minor clock drift across devices by grouping events that happen near each other in time, mitigating out-of-order evaluation during BFS localization.
+- **Dead Sensor vs. Real Outage**: `LocalizationService` distinguishes between a single device going dark and a true span fault. If a pole goes offline but its downstream children still report active power, it is flagged as a `DEVICE_FAILURE`. If downstream children also lose power, it is a `SPAN_FAULT`.
+
+## UI Reasoning
+
+- **First View (Dashboard stats + Top Status Bar)**: The operator's immediate need is the fastest read of network health. Aggregated statistics and a global status bar give an instant answer to "is the grid stable?" before digging into specifics.
+- **Deliberately Excluded**: Complex features like crew routing, advanced authentication, and work-order integration were actively omitted. Building these would detract from the core focus of fault localization and algorithmic correctness.
+- **Trade-offs (Ticket Lifecycle Collapsing)**: The incident lifecycle collapses some granular states (e.g., separating "truck dispatched" from "crew assigned"). Reviewers might disagree with this simplification, but it correctly mirrors the limited telemetry available and reduces operator fatigue by keeping the UI focused on actionable transitions.

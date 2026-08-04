@@ -20,6 +20,7 @@ This guide covers running Propel Grid locally via Docker Compose and deploying t
 
 2. **Start the stack**:
    ```bash
+   # Note: Create a .env file in the root directory and set GEMINI_API_KEY there if you want AI incident reports
    docker compose up --build
    ```
 

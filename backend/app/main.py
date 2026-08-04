@@ -9,8 +9,7 @@ from app.models.transformer import Transformer
 from app.services.network_service import NetworkService
 from app.schemas.network import NetworkGenerationRequest
 
-# Create all database tables
-Base.metadata.create_all(bind=engine)
+# Tables are created in startup event to avoid module-level DB connections
 
 app = FastAPI(
     title="Propel Grid Fault Localization API",
@@ -38,6 +37,7 @@ app.include_router(api_router)
 # ----------------------------------------------------------
 @app.on_event("startup")
 def seed_if_empty():
+    Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
         count = db.query(Transformer).count()

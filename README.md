@@ -138,7 +138,11 @@ propel-grid-fault-system/
 │   │   └── pages/             # Route pages
 │   ├── Dockerfile
 │   └── nginx.conf
-├── docs/                      # Documentation
+├── docs/                      # Additional assets (if any)
+├── ARCHITECTURE.md            # Detailed system architecture
+├── DECISIONS.md               # Design decisions and rationale
+├── DEPLOYMENT.md              # Deployment guide
+├── AI-WORKFLOW.md             # AI usage documentation
 ├── docker-compose.yml
 └── README.md
 ```
@@ -156,14 +160,14 @@ Copy `.env.example` to `.env` and set your values.
 | `DB_PASSWORD` | Yes | Database password |
 | `GEMINI_API_KEY` | **No** | Google Gemini API key for AI incident reports. Without this the system uses a deterministic template summary — no functionality is lost. Get a free key at [aistudio.google.com](https://aistudio.google.com/app/apikey). |
 
-> **AI Summaries are optional.** When `GEMINI_API_KEY` is set, each new incident gets a structured AI-generated report (Executive Summary, Probable Root Cause, Customer Impact, Recommended Action, Priority). When it is absent or Gemini is unreachable, incidents are created normally with a deterministic fallback summary. Fault localization is never affected — see [AI-WORKFLOW.md](docs/AI-WORKFLOW.md).
+> **AI Summaries are optional.** When `GEMINI_API_KEY` is set, each new incident gets a structured AI-generated report (Executive Summary, Probable Root Cause, Customer Impact, Recommended Action, Priority). When it is absent or Gemini is unreachable, incidents are created normally with a deterministic fallback summary. Fault localization is never affected — see [AI-WORKFLOW.md](AI-WORKFLOW.md).
 
 ## Documentation
 
-- [ARCHITECTURE.md](docs/ARCHITECTURE.md) — Detailed system architecture
-- [DECISIONS.md](docs/DECISIONS.md) — Design decisions and rationale
-- [DEPLOYMENT.md](docs/DEPLOYMENT.md) — Deployment guide
-- [AI-WORKFLOW.md](docs/AI-WORKFLOW.md) — AI usage documentation
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Detailed system architecture
+- [DECISIONS.md](DECISIONS.md) — Design decisions and rationale
+- [DEPLOYMENT.md](DEPLOYMENT.md) — Deployment guide
+- [AI-WORKFLOW.md](AI-WORKFLOW.md) — AI usage documentation
 
 ## License
 

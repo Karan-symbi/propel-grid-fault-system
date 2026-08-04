@@ -1,4 +1,5 @@
 import { useState } from 'react'
+
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   simulateSpanFault,
@@ -144,13 +145,12 @@ function FaultCard({
         )}
 
         {result && (
-          <div className={`rounded-lg border px-4 py-3 text-sm space-y-1 ${
-            result.validated
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : result.validated === false
+          <div className={`rounded-lg border px-4 py-3 text-sm space-y-1 ${result.validated
+            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+            : result.validated === false
               ? 'border-amber-200 bg-amber-50 text-amber-800'
               : 'border-blue-200 bg-blue-50 text-blue-800'
-          }`}>
+            }`}>
             <p className="font-semibold">{result.message}</p>
             {result.faults_detected !== undefined && (
               <p className="text-xs opacity-80">
@@ -231,13 +231,13 @@ function RepairSection({
   async function handleRepair(inc: Incident) {
     setRepairing((p) => ({ ...p, [inc.id]: true }))
     try {
-      const res = await simulateRestore(String(inc.downstream_pole_id))
+      const res = await simulateRestore(inc.downstream_pole)
       queryClient.invalidateQueries({ queryKey: ['stats'] })
       queryClient.invalidateQueries({ queryKey: ['incidents'] })
       onActivity({
         id: ++activityCounter,
         ts: new Date().toLocaleTimeString(),
-        label: `Repair: ${inc.ticket_number} → pole #${inc.downstream_pole_id}`,
+        label: `Repair: ${inc.ticket_number} → ${inc.downstream_pole}`,
         outcome: `${res.verified_tickets ?? 0} ticket(s) verified`,
         ok: true,
       })
@@ -323,11 +323,10 @@ function ActivityLog({ entries }: { entries: ActivityEntry[] }) {
             {[...entries].reverse().map((entry) => (
               <div
                 key={entry.id}
-                className={`flex items-start gap-3 rounded-lg px-3 py-2.5 text-xs border ${
-                  entry.ok
-                    ? 'border-emerald-200 bg-emerald-50'
-                    : 'border-red-200 bg-red-50'
-                }`}
+                className={`flex items-start gap-3 rounded-lg px-3 py-2.5 text-xs border ${entry.ok
+                  ? 'border-emerald-200 bg-emerald-50'
+                  : 'border-red-200 bg-red-50'
+                  }`}
               >
                 <span className={`mt-0.5 text-base leading-none ${entry.ok ? 'text-emerald-500' : 'text-red-500'}`}>
                   {entry.ok ? '✓' : '✕'}
@@ -466,7 +465,7 @@ function DuplicateTelemetryCard({
       queryClient.invalidateQueries({ queryKey: ['stats'] })
       queryClient.invalidateQueries({ queryKey: ['incidents'] })
       queryClient.invalidateQueries({ queryKey: ['telemetry'] })
-      
+
       const ok = res.accepted_count === 1 && res.rejected_count === res.repeat_count - 1
       onActivity({
         id: ++activityCounter,
@@ -534,11 +533,10 @@ function DuplicateTelemetryCard({
         )}
 
         {result && (
-          <div className={`rounded-lg border px-3 py-2 text-xs space-y-1 ${
-            (result.accepted_count === 1 && result.rejected_count === result.repeat_count - 1)
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-amber-200 bg-amber-50 text-amber-800'
-          }`}>
+          <div className={`rounded-lg border px-3 py-2 text-xs space-y-1 ${(result.accepted_count === 1 && result.rejected_count === result.repeat_count - 1)
+            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+            : 'border-amber-200 bg-amber-50 text-amber-800'
+            }`}>
             <p className="font-semibold">
               {result.repeat_count} sent → {result.accepted_count} applied, {result.rejected_count} rejected as duplicate {(result.accepted_count === 1 && result.rejected_count === result.repeat_count - 1) ? '✓' : '✕'}
             </p>
@@ -572,7 +570,7 @@ function OutOfOrderTelemetryCard({
       queryClient.invalidateQueries({ queryKey: ['stats'] })
       queryClient.invalidateQueries({ queryKey: ['incidents'] })
       queryClient.invalidateQueries({ queryKey: ['telemetry'] })
-      
+
       const ok = res.rejected_stale_restore && !res.final_energized_state
       onActivity({
         id: ++activityCounter,
@@ -630,11 +628,10 @@ function OutOfOrderTelemetryCard({
         )}
 
         {result && (
-          <div className={`rounded-lg border px-3 py-2 text-xs space-y-1 ${
-            (result.rejected_stale_restore && !result.final_energized_state)
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-red-200 bg-red-50 text-red-800'
-          }`}>
+          <div className={`rounded-lg border px-3 py-2 text-xs space-y-1 ${(result.rejected_stale_restore && !result.final_energized_state)
+            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+            : 'border-red-200 bg-red-50 text-red-800'
+            }`}>
             <p className="font-semibold">
               {(result.rejected_stale_restore && !result.final_energized_state)
                 ? 'Pole still dark after stale restore ✓ (correct)'

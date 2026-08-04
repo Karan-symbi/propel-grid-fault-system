@@ -25,4 +25,4 @@ class DtFaultRequest(BaseModel):
 
 class FeederFaultRequest(BaseModel):
     """Trigger a feeder-level fault by feeder_id (e.g. 'F-001')."""
-    feeder_id: str
+    feeder_id: str

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 from app.models.enums import TelemetryEvent, FaultType
 from app.repository.network_repository import NetworkRepository
@@ -7,6 +7,10 @@ from app.schemas.simulator import (
     DeviceFailureRequest,
     RestoreRequest,
     SpanFaultRequest,
+    DuplicateTelemetryRequest,
+    OutOfOrderTelemetryRequest,
+    DtFaultRequest,
+    FeederFaultRequest,
 )
 from app.schemas.telemetry import TelemetryRequest
 from app.services.localization_service import LocalizationService
@@ -127,6 +131,7 @@ class SimulatorService:
             self.telemetry_repository.update_pole_state(
                 db=db,
                 pole=p,
+                device_id=p.device_id or f"sim-{p.pole_id}",
                 energized=False,
                 seq=new_seq,
                 event=TelemetryEvent.POWER_LOST.value,
@@ -424,3 +429,297 @@ class SimulatorService:
             stack.extend(adjacency.get(current_id, []))
 
         return None
+
+    def simulate_duplicate_telemetry(self, db, request: DuplicateTelemetryRequest):
+        pole = self.telemetry_repository.get_pole_by_pole_id(db, request.pole_id)
+        if pole is None:
+            raise ValueError(f"Pole {request.pole_id} not found.")
+
+        event = pole.last_event
+        energized = pole.is_energized
+        seq = pole.last_seq
+        ts = pole.last_seen
+        device_id = pole.device_id or f"sim-{pole.pole_id}"
+
+        accepted_count = 0
+        rejected_count = 0
+
+        for _ in range(request.repeat_count):
+            t_req = TelemetryRequest(
+                device_id=device_id,
+                pole_id=pole.pole_id,
+                event=event,
+                energized=energized,
+                ts=ts,
+                seq=seq,
+                battery_mv=3700,
+                rssi=-65,
+                firmware="simulator"
+            )
+            result = self.telemetry_service.process_telemetry(db, t_req)
+            if "ignored" in result.get("message", ""):
+                rejected_count += 1
+            else:
+                accepted_count += 1
+
+        return {
+            "scenario": "duplicate_telemetry",
+            "pole": pole.pole_id,
+            "repeat_count": request.repeat_count,
+            "accepted_count": accepted_count,
+            "rejected_count": rejected_count
+        }
+
+    def simulate_out_of_order_telemetry(self, db, request: OutOfOrderTelemetryRequest):
+        pole = self.telemetry_repository.get_pole_by_pole_id(db, request.pole_id)
+        if pole is None:
+            raise ValueError(f"Pole {request.pole_id} not found.")
+
+        device_id = pole.device_id or f"sim-{pole.pole_id}"
+
+        # 1. Send power_lost (seq N)
+        seq_lost = pole.last_seq + 1
+        ts_lost = datetime.now(timezone.utc)
+        req_lost = TelemetryRequest(
+            device_id=device_id,
+            pole_id=pole.pole_id,
+            event=TelemetryEvent.POWER_LOST.value,
+            energized=False,
+            ts=ts_lost,
+            seq=seq_lost,
+            battery_mv=3700,
+            rssi=-65,
+            firmware="simulator"
+        )
+        res_lost = self.telemetry_service.process_telemetry(db, req_lost)
+
+        # 2. Immediately send power_restored with EQUAL seq (seq N) to simulate stale retry
+        seq_restored = seq_lost
+        ts_restored = ts_lost - timedelta(hours=1)
+        req_restored = TelemetryRequest(
+            device_id=device_id,
+            pole_id=pole.pole_id,
+            event=TelemetryEvent.POWER_RESTORED.value,
+            energized=True,
+            ts=ts_restored,
+            seq=seq_restored,
+            battery_mv=3700,
+            rssi=-65,
+            firmware="simulator"
+        )
+        res_restored = self.telemetry_service.process_telemetry(db, req_restored)
+
+        db.refresh(pole)
+        
+        rejected = "ignored" in res_restored.get("message", "")
+        
+        return {
+            "scenario": "out_of_order_telemetry",
+            "pole": pole.pole_id,
+            "rejected_stale_restore": rejected,
+            "final_energized_state": pole.is_energized
+        }
+
+    # ==========================================================
+    # DT Fault
+    # ==========================================================
+
+    def simulate_dt_fault(self, db, request: DtFaultRequest):
+        """
+        Simulate a full DT (transformer-level) blackout.
+
+        Finds the transformer by dt_id, darkens every pole on it via
+        direct state updates (all sensors report power_lost at the same
+        time), then fires telemetry on the root pole to drive the
+        localization pipeline -> DT_FAULT ticket.
+        """
+        from app.models.transformer import Transformer
+        from app.models.connection import Connection
+        from app.models.pole import Pole
+
+        transformer = (
+            db.query(Transformer)
+            .filter(Transformer.dt_id == request.dt_id)
+            .first()
+        )
+        if transformer is None:
+            return {
+                "message": f"Transformer '{request.dt_id}' not found.",
+                "scenario": "dt_fault",
+                "validated": False,
+            }
+
+        _, poles, _ = self.network_repository.get_network(db, transformer.id)
+        if not poles:
+            return {
+                "message": f"Transformer '{request.dt_id}' has no poles.",
+                "scenario": "dt_fault",
+                "validated": False,
+            }
+
+        connections = self.localization_service.get_effective_connections(
+            db, transformer, poles
+        )
+        child_ids = {c.child_pole_id for c in connections}
+        root_poles = [p for p in poles if p.id not in child_ids]
+
+        if not root_poles:
+            return {
+                "message": f"Transformer '{request.dt_id}' has no root pole (cyclic topology?).",
+                "scenario": "dt_fault",
+                "validated": False,
+            }
+
+        root_pole = root_poles[0]
+        if not root_pole.has_device or not root_pole.device_id:
+            return {
+                "message": (
+                    f"Root pole {root_pole.pole_id} on '{request.dt_id}' has no device. "
+                    "DT fault telemetry requires a monitored root pole."
+                ),
+                "scenario": "dt_fault",
+                "validated": False,
+            }
+
+        ts = datetime.now(timezone.utc)
+        # Dark every non-root pole via direct state write first
+        for p in poles:
+            if p.id == root_pole.id:
+                continue
+            self.telemetry_repository.update_pole_state(
+                db=db,
+                pole=p,
+                device_id=p.device_id or f"sim-{p.pole_id}",
+                energized=False,
+                seq=p.last_seq + 1,
+                event=TelemetryEvent.POWER_LOST.value,
+                timestamp=ts,
+            )
+        db.commit()
+
+        # Fire telemetry on root to trigger localization + ticket creation
+        telemetry = TelemetryRequest(
+            device_id=root_pole.device_id,
+            pole_id=root_pole.pole_id,
+            event=TelemetryEvent.POWER_LOST.value,
+            energized=False,
+            ts=ts,
+            seq=root_pole.last_seq + 1,
+            battery_mv=3700,
+            rssi=-65,
+            firmware="simulator",
+        )
+        result = self.telemetry_service.process_telemetry(db, telemetry)
+
+        faults = result.get("faults", [])
+        detected = faults[0]["fault_type"] if faults else None
+
+        if detected != FaultType.DT_FAULT.value:
+            return {
+                "message": (
+                    f"Expected DT_FAULT but localization produced {detected!r} for "
+                    f"transformer {request.dt_id}. This may mean a sibling root was "
+                    "still live — try restoring other faults first."
+                ),
+                "scenario": "dt_fault",
+                "validated": False,
+                "actual_fault_type": detected,
+            }
+
+        return {
+            **result,
+            "scenario": "dt_fault",
+            "validated": True,
+        }
+
+    # ==========================================================
+    # Feeder Fault
+    # ==========================================================
+
+    def simulate_feeder_fault(self, db, request: FeederFaultRequest):
+        """
+        Simulate a feeder-level fault by darkening every pole on every
+        transformer on the given feeder, then running localization from
+        the first transformer to trigger the FEEDER_FAULT collapse.
+        """
+        from app.models.transformer import Transformer
+        from app.models.pole import Pole
+        from app.services.ticket_service import TicketService
+
+        feeder_transformers = self.network_repository.get_transformers_by_feeder(
+            db, request.feeder_id
+        )
+        if not feeder_transformers:
+            return {
+                "message": f"No transformers found for feeder '{request.feeder_id}'.",
+                "scenario": "feeder_fault",
+                "validated": False,
+            }
+
+        if len(feeder_transformers) < 2:
+            return {
+                "message": (
+                    f"Feeder '{request.feeder_id}' has only {len(feeder_transformers)} "
+                    "transformer(s). A FEEDER_FAULT requires >= 2 transformers to be dark."
+                ),
+                "scenario": "feeder_fault",
+                "validated": False,
+            }
+
+        ts = datetime.now(timezone.utc)
+        # Dark every pole on every transformer in the feeder
+        for tx in feeder_transformers:
+            _, tx_poles, _ = self.network_repository.get_network(db, tx.id)
+            for p in tx_poles:
+                self.telemetry_repository.update_pole_state(
+                    db=db,
+                    pole=p,
+                    device_id=p.device_id or f"sim-{p.pole_id}",
+                    energized=False,
+                    seq=p.last_seq + 1,
+                    event=TelemetryEvent.POWER_LOST.value,
+                    timestamp=ts,
+                )
+        db.commit()
+
+        # Run localization from the first transformer — collapse fires here
+        first_tx = feeder_transformers[0]
+        faults = self.localization_service.localize(db, first_tx.id)
+
+        if not faults:
+            return {
+                "message": (
+                    f"Localization produced no faults for feeder '{request.feeder_id}'. "
+                    "The poles may already be dark or the topology has no root."
+                ),
+                "scenario": "feeder_fault",
+                "validated": False,
+            }
+
+        feeder_faults = [f for f in faults if f["fault_type"] == FaultType.FEEDER_FAULT.value]
+        if not feeder_faults:
+            return {
+                "message": (
+                    f"Feeder fault collapse did not fire for '{request.feeder_id}'. "
+                    f"Localization returned: {[f['fault_type'] for f in faults]}. "
+                    "Not all transformer roots may be dark simultaneously."
+                ),
+                "scenario": "feeder_fault",
+                "validated": False,
+                "faults": faults,
+            }
+
+        # Create tickets
+        ticket_svc = TicketService()
+        tickets = ticket_svc.create_tickets(db=db, transformer=first_tx, faults=faults)
+
+        return {
+            "message": f"FEEDER_FAULT simulated on feeder '{request.feeder_id}'.",
+            "scenario": "feeder_fault",
+            "validated": True,
+            "faults_detected": len(faults),
+            "tickets_created": len(tickets),
+            "feeder_id": request.feeder_id,
+            "transformers_affected": len(feeder_transformers),
+            "faults": faults,
+        }

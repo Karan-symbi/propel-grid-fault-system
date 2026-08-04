@@ -54,3 +54,18 @@
   - Multi-transformer fault handling
   - Scheduled outage ticket suppression
   - Power restoration verification
+
+---
+
+## DECISION-006: Clean Operator UI for Pending Simulator Features
+
+- **Context**: The `Simulator.tsx` page previously showed raw API paths (e.g., `POST /simulate/dt-fault`) and JSON request schemas for features that are not yet implemented in the backend (DT Fault, Feeder Fault, Storm Mode, Scheduled Outage creation).
+- **Decision**: Removed all raw API endpoints and JSON shapes from the UI to maintain an operator-appropriate interface. 
+- **Rationale**: 
+  - Raw endpoint details are developer-debug information and do not belong in the shipped console.
+  - Features that are genuinely pending backend implementation are now represented cleanly with a standard disabled "Not yet available" button.
+- **Pending Backend Endpoints**:
+  - `POST /simulate/dt-fault` (or equivalent for Transformer Faults)
+  - `POST /simulate/feeder-fault` (or equivalent for Feeder Faults)
+  - `POST /simulate/storm-mode` (or equivalent for multi-fault injections)
+  - `POST /scheduled-outages` (for creating scheduled outage windows)

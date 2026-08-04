@@ -572,10 +572,10 @@ class NetworkService:
         while stack:
             current, cur_prefix, is_last = stack.pop(0)
 
-            connector = "└── " if is_last else "├── "
+            connector = "`-- " if is_last else "+-- "
             print(f"{cur_prefix}{connector}{current.pole_id}")
 
-            next_prefix = cur_prefix + ("    " if is_last else "│   ")
+            next_prefix = cur_prefix + ("    " if is_last else "|   ")
             grandchildren = adjacency.get(current, [])
 
             new_items = []

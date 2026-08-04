@@ -12,11 +12,23 @@ class TelemetryRepository:
         pole_id: str
     ) -> Pole | None:
 
-        return (
+        print("Searching for:", repr(pole_id))
+
+        print("\nFirst 5 poles in database:")
+        poles = db.query(Pole).limit(5).all()
+
+        for p in poles:
+            print(f"id={p.id}, pole_id={p.pole_id}")
+
+        pole = (
             db.query(Pole)
             .filter(Pole.pole_id == pole_id)
             .first()
         )
+
+        print("\nQuery Result:", pole)
+
+        return pole
 
     def save_telemetry(
         self,
@@ -34,12 +46,14 @@ class TelemetryRepository:
         self,
         db: Session,
         pole: Pole,
+        device_id: str,
         energized: bool,
         seq: int,
         event: str,
         timestamp
     ) -> Pole:
 
+        pole.device_id = device_id
         pole.is_energized = energized
         pole.last_seq = seq
         pole.last_event = event

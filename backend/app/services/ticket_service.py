@@ -75,18 +75,44 @@ class TicketService:
                 incident
             )
 
-            summary = self.summary_service.generate_summary(
-                {
-                    "fault_type": fault["fault_type"],
-                    "upstream_pole": fault["upstream_pole"],
-                    "downstream_pole": fault["downstream_pole"],
-                    "confidence": fault["confidence"],
-                    "topology_source": transformer.topology_source.value,
-                    "decision_source": "Deterministic localization engine"
-                }
-            )
+            # ----------------------------------------------------------
+            # Build enriched context for IncidentSummaryService.
+            # All values sourced from already-computed data — nothing new
+            # is computed here that affects fault location or confidence.
+            # ----------------------------------------------------------
+            import json as _json
+            incident_data = {
+                "fault_type":          fault["fault_type"],
+                "dt_id":               transformer.dt_id,
+                "feeder_id":           transformer.feeder_id,
+                "upstream_pole":       fault["upstream_pole"],
+                "downstream_pole":     fault["downstream_pole"],
+                "confidence":          fault["confidence"],
+                "topology_source":     transformer.topology_source.value,
+                "households_served":   transformer.households_served,
+                "timestamp":           datetime.utcnow().isoformat(),
+                "verification_status": VerificationStatus.PENDING.value,
+                "decision_source":     "Deterministic localization engine",
+            }
 
-            incident.summary = summary
+            raw_summary = self.summary_service.generate_summary(incident_data)
+
+            # Try to extract structured AI fields from the response.
+            # generate_summary returns a JSON string when Gemini succeeds,
+            # or the plain-text fallback string when it fails.
+            # In both cases Incident.summary stores the raw value.
+            incident.summary = raw_summary
+            try:
+                parsed = _json.loads(raw_summary)
+                if isinstance(parsed, dict) and "executive_summary" in parsed:
+                    incident.executive_summary  = parsed.get("executive_summary")
+                    incident.probable_root_cause = parsed.get("probable_root_cause")
+                    incident.customer_impact     = parsed.get("customer_impact")
+                    incident.recommended_action  = parsed.get("recommended_action")
+                    incident.ai_priority         = parsed.get("priority")
+            except (_json.JSONDecodeError, TypeError):
+                # Fallback path — leave structured fields as None
+                pass
 
             incident = self.repository.update_incident(
                 db,
@@ -95,6 +121,7 @@ class TicketService:
 
             created_incidents.append(incident)
         return created_incidents
+
 
     def get_incidents(
         self,

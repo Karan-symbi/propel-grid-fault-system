@@ -6,6 +6,10 @@ from app.schemas.simulator import (
     SpanFaultRequest,
     RestoreRequest,
     DeviceFailureRequest,
+    DuplicateTelemetryRequest,
+    OutOfOrderTelemetryRequest,
+    DtFaultRequest,
+    FeederFaultRequest,
 )
 from app.services.simulator_service import SimulatorService
 
@@ -48,3 +52,43 @@ def simulate_device_failure(
         db=db,
         request=request
     )
+
+@router.post("/duplicate-telemetry")
+def simulate_duplicate_telemetry(
+    request: DuplicateTelemetryRequest,
+    db: Session = Depends(get_db),
+):
+    return service.simulate_duplicate_telemetry(
+        db=db,
+        request=request
+    )
+
+@router.post("/out-of-order-telemetry")
+def simulate_out_of_order_telemetry(
+    request: OutOfOrderTelemetryRequest,
+    db: Session = Depends(get_db),
+):
+    return service.simulate_out_of_order_telemetry(
+        db=db,
+        request=request
+    )
+
+@router.post("/dt-fault")
+def simulate_dt_fault(
+    request: DtFaultRequest,
+    db: Session = Depends(get_db),
+):
+    return service.simulate_dt_fault(
+        db=db,
+        request=request
+    )
+
+@router.post("/feeder-fault")
+def simulate_feeder_fault(
+    request: FeederFaultRequest,
+    db: Session = Depends(get_db),
+):
+    return service.simulate_feeder_fault(
+        db=db,
+        request=request
+    )

@@ -59,3 +59,13 @@ export async function fetchNetwork(transformerId: number): Promise<NetworkDetail
   const { data } = await client.get<NetworkDetail>(`/network/${transformerId}`)
   return data
 }
+
+export async function seedNetwork(): Promise<{ message: string }> {
+  const { data } = await client.post<{ message: string }>('/network/seed')
+  return data
+}
+
+export async function resetNetwork(): Promise<{ message: string }> {
+  const { data } = await client.post<{ message: string }>('/network/reset')
+  return data
+}

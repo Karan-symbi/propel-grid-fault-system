@@ -4,8 +4,15 @@ import {
   simulateSpanFault,
   simulateDeviceFailure,
   simulateRestore,
+  simulateDuplicateTelemetry,
+  simulateOutOfOrderTelemetry,
+  simulateDtFault,
+  simulateFeederFault,
   type SimulatorResponse,
+  type DuplicateTelemetryResponse,
+  type OutOfOrderTelemetryResponse,
 } from '../api/simulator'
+import { seedNetwork, resetNetwork } from '../api/network'
 import { fetchIncidents, type Incident } from '../api/incidents'
 
 // ==================================================================
@@ -174,32 +181,27 @@ function FaultCard({
 // ==================================================================
 
 function ComingSoonCard({
-  title, description, expectedEndpoint, expectedShape,
+  title, description,
 }: {
   title: string
   description: string
-  expectedEndpoint: string
-  expectedShape: string
 }) {
   return (
-    <div className="rounded-xl border border-dashed border-grid-border bg-grid-surface-alt">
+    <div className="rounded-xl border border-dashed border-grid-border bg-grid-surface-alt flex flex-col h-full">
       <div className="rounded-t-xl border-b border-dashed border-grid-border px-5 py-4 border-l-4 border-l-slate-300">
         <div className="flex items-center gap-2">
           <h3 className="text-sm font-bold text-grid-text-muted">{title}</h3>
-          <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">
-            BACKEND PENDING
-          </span>
         </div>
         <p className="mt-0.5 text-xs text-grid-text-dim">{description}</p>
       </div>
-      <div className="p-5 space-y-2">
-        <p className="text-xs font-medium text-grid-text-muted">Expected endpoint:</p>
-        <code className="block text-xs font-mono text-grid-accent bg-grid-bg rounded px-3 py-2 border border-grid-border">
-          {expectedEndpoint}
-        </code>
-        <code className="block text-xs font-mono text-grid-text-dim bg-grid-bg rounded px-3 py-2 border border-grid-border whitespace-pre">
-          {expectedShape}
-        </code>
+      <div className="p-5 flex flex-col gap-3 flex-1 justify-end">
+        <button
+          disabled
+          className="w-full rounded-lg px-4 py-2 text-sm font-semibold text-slate-500 bg-slate-100/50 border border-slate-200 cursor-not-allowed"
+          title={`${title} isn't available yet`}
+        >
+          Not yet available
+        </button>
       </div>
     </div>
   )
@@ -345,6 +347,307 @@ function ActivityLog({ entries }: { entries: ActivityEntry[] }) {
 }
 
 // ==================================================================
+// New UI Components
+// ==================================================================
+
+function NetworkCard({
+  onActivity,
+}: {
+  onActivity: (entry: ActivityEntry) => void
+}) {
+  const [loadingSeed, setLoadingSeed] = useState(false)
+  const [loadingReset, setLoadingReset] = useState(false)
+  const queryClient = useQueryClient()
+
+  async function handleSeed() {
+    setLoadingSeed(true)
+    try {
+      const res = await seedNetwork()
+      queryClient.invalidateQueries()
+      onActivity({
+        id: ++activityCounter,
+        ts: new Date().toLocaleTimeString(),
+        label: 'Network: Seed',
+        outcome: res.message,
+        ok: true,
+      })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed'
+      onActivity({
+        id: ++activityCounter,
+        ts: new Date().toLocaleTimeString(),
+        label: 'Network: Seed',
+        outcome: `Error: ${msg}`,
+        ok: false,
+      })
+    } finally {
+      setLoadingSeed(false)
+    }
+  }
+
+  async function handleReset() {
+    if (!window.confirm("Are you sure you want to completely wipe and reseed the network? This is destructive.")) return
+    setLoadingReset(true)
+    try {
+      const res = await resetNetwork()
+      queryClient.invalidateQueries()
+      onActivity({
+        id: ++activityCounter,
+        ts: new Date().toLocaleTimeString(),
+        label: 'Network: Reset',
+        outcome: res.message,
+        ok: true,
+      })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed'
+      onActivity({
+        id: ++activityCounter,
+        ts: new Date().toLocaleTimeString(),
+        label: 'Network: Reset',
+        outcome: `Error: ${msg}`,
+        ok: false,
+      })
+    } finally {
+      setLoadingReset(false)
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-grid-border bg-grid-surface card-shadow">
+      <div className="rounded-t-xl border-b border-grid-border px-5 py-4 border-l-4 border-l-indigo-500">
+        <h3 className="text-sm font-bold text-grid-text">Network</h3>
+        <p className="mt-0.5 text-xs text-grid-text-muted">Seed or regenerate the synthetic pole/transformer registry.</p>
+      </div>
+      <div className="p-5 space-y-3">
+        <div className="flex gap-3">
+          <button
+            type="button"
+            onClick={handleSeed}
+            disabled={loadingSeed || loadingReset}
+            className="flex-1 rounded-lg px-2 py-2 text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors disabled:opacity-40"
+          >
+            {loadingSeed ? 'Seeding…' : 'Ensure network exists'}
+          </button>
+          <button
+            type="button"
+            onClick={handleReset}
+            disabled={loadingSeed || loadingReset}
+            className="flex-1 rounded-lg px-2 py-2 text-xs font-semibold border border-red-500 text-red-600 hover:bg-red-50 transition-colors disabled:opacity-40"
+          >
+            {loadingReset ? 'Resetting…' : 'Reset network (destructive)'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function DuplicateTelemetryCard({
+  onActivity,
+}: {
+  onActivity: (entry: ActivityEntry) => void
+}) {
+  const [poleId, setPoleId] = useState('')
+  const [repeatCount, setRepeatCount] = useState(5)
+  const [loading, setLoading] = useState(false)
+  const [result, setResult] = useState<DuplicateTelemetryResponse | null>(null)
+  const [error, setError] = useState('')
+  const queryClient = useQueryClient()
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!poleId.trim()) return
+    setLoading(true)
+    setError('')
+    setResult(null)
+    try {
+      const res = await simulateDuplicateTelemetry(poleId.trim(), repeatCount)
+      setResult(res)
+      queryClient.invalidateQueries({ queryKey: ['stats'] })
+      queryClient.invalidateQueries({ queryKey: ['incidents'] })
+      queryClient.invalidateQueries({ queryKey: ['telemetry'] })
+      
+      const ok = res.accepted_count === 1 && res.rejected_count === res.repeat_count - 1
+      onActivity({
+        id: ++activityCounter,
+        ts: new Date().toLocaleTimeString(),
+        label: `Noise Duplicate: ${poleId.trim()}`,
+        outcome: `${res.repeat_count} sent → ${res.accepted_count} applied, ${res.rejected_count} rejected`,
+        ok,
+      })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed'
+      setError(msg)
+      onActivity({
+        id: ++activityCounter,
+        ts: new Date().toLocaleTimeString(),
+        label: `Noise Duplicate: ${poleId.trim()}`,
+        outcome: `Error: ${msg}`,
+        ok: false,
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-grid-border bg-grid-surface card-shadow">
+      <div className="rounded-t-xl border-b border-grid-border px-5 py-4 border-l-4 border-l-purple-500">
+        <h3 className="text-sm font-bold text-grid-text">Noise: duplicate telemetry</h3>
+        <p className="mt-0.5 text-xs text-grid-text-muted">Same packet resent several times — must apply exactly one state change.</p>
+      </div>
+      <div className="p-5 space-y-3">
+        <form onSubmit={handleSubmit} className="flex gap-3 items-end">
+          <div className="flex-1">
+            <label className="block text-xs font-medium text-grid-text-muted mb-1">Pole ID</label>
+            <input
+              type="text"
+              placeholder="e.g. P-000042"
+              value={poleId}
+              onChange={(e) => setPoleId(e.target.value)}
+              className="w-full rounded-lg border border-grid-border bg-grid-bg px-3 py-2 text-sm text-grid-text placeholder-grid-text-dim focus:border-grid-accent focus:outline-none"
+            />
+          </div>
+          <div className="w-16">
+            <label className="block text-xs font-medium text-grid-text-muted mb-1">Repeat</label>
+            <input
+              type="number"
+              min="1"
+              value={repeatCount}
+              onChange={(e) => setRepeatCount(parseInt(e.target.value) || 1)}
+              className="w-full rounded-lg border border-grid-border bg-grid-bg px-3 py-2 text-sm text-grid-text focus:border-grid-accent focus:outline-none"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={loading || !poleId.trim()}
+            className="rounded-lg px-4 py-2 text-sm font-semibold text-white bg-purple-600 hover:bg-purple-700 transition-colors disabled:opacity-40"
+          >
+            {loading ? '...' : 'Send'}
+          </button>
+        </form>
+
+        {error && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+            {error}
+          </div>
+        )}
+
+        {result && (
+          <div className={`rounded-lg border px-3 py-2 text-xs space-y-1 ${
+            (result.accepted_count === 1 && result.rejected_count === result.repeat_count - 1)
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-amber-200 bg-amber-50 text-amber-800'
+          }`}>
+            <p className="font-semibold">
+              {result.repeat_count} sent → {result.accepted_count} applied, {result.rejected_count} rejected as duplicate {(result.accepted_count === 1 && result.rejected_count === result.repeat_count - 1) ? '✓' : '✕'}
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function OutOfOrderTelemetryCard({
+  onActivity,
+}: {
+  onActivity: (entry: ActivityEntry) => void
+}) {
+  const [poleId, setPoleId] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [result, setResult] = useState<OutOfOrderTelemetryResponse | null>(null)
+  const [error, setError] = useState('')
+  const queryClient = useQueryClient()
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!poleId.trim()) return
+    setLoading(true)
+    setError('')
+    setResult(null)
+    try {
+      const res = await simulateOutOfOrderTelemetry(poleId.trim())
+      setResult(res)
+      queryClient.invalidateQueries({ queryKey: ['stats'] })
+      queryClient.invalidateQueries({ queryKey: ['incidents'] })
+      queryClient.invalidateQueries({ queryKey: ['telemetry'] })
+      
+      const ok = res.rejected_stale_restore && !res.final_energized_state
+      onActivity({
+        id: ++activityCounter,
+        ts: new Date().toLocaleTimeString(),
+        label: `Noise Out-Of-Order: ${poleId.trim()}`,
+        outcome: ok ? 'Stale restore correctly blocked' : 'Failed to block stale restore',
+        ok,
+      })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed'
+      setError(msg)
+      onActivity({
+        id: ++activityCounter,
+        ts: new Date().toLocaleTimeString(),
+        label: `Noise Out-Of-Order: ${poleId.trim()}`,
+        outcome: `Error: ${msg}`,
+        ok: false,
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-grid-border bg-grid-surface card-shadow">
+      <div className="rounded-t-xl border-b border-grid-border px-5 py-4 border-l-4 border-l-orange-500">
+        <h3 className="text-sm font-bold text-grid-text">Noise: out-of-order telemetry</h3>
+        <p className="mt-0.5 text-xs text-grid-text-muted">A stale 'restored' packet arrives after a newer 'lost' packet — must not win.</p>
+      </div>
+      <div className="p-5 space-y-3">
+        <form onSubmit={handleSubmit} className="flex gap-3 items-end">
+          <div className="flex-1">
+            <label className="block text-xs font-medium text-grid-text-muted mb-1">Pole ID</label>
+            <input
+              type="text"
+              placeholder="e.g. P-000042"
+              value={poleId}
+              onChange={(e) => setPoleId(e.target.value)}
+              className="w-full rounded-lg border border-grid-border bg-grid-bg px-3 py-2 text-sm text-grid-text placeholder-grid-text-dim focus:border-grid-accent focus:outline-none"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={loading || !poleId.trim()}
+            className="rounded-lg px-4 py-2 text-sm font-semibold text-white bg-orange-600 hover:bg-orange-700 transition-colors disabled:opacity-40"
+          >
+            {loading ? '...' : 'Send'}
+          </button>
+        </form>
+
+        {error && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+            {error}
+          </div>
+        )}
+
+        {result && (
+          <div className={`rounded-lg border px-3 py-2 text-xs space-y-1 ${
+            (result.rejected_stale_restore && !result.final_energized_state)
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-red-200 bg-red-50 text-red-800'
+          }`}>
+            <p className="font-semibold">
+              {(result.rejected_stale_restore && !result.final_energized_state)
+                ? 'Pole still dark after stale restore ✓ (correct)'
+                : 'Stale restore incorrectly won! ✕'}
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ==================================================================
 // Main Simulator Page
 // ==================================================================
 
@@ -365,13 +668,14 @@ export default function Simulator() {
         </p>
       </div>
 
-      {/* Section 1: Active fault injection */}
+      {/* Section 1: Active fault injection & Tools */}
       <div>
         <SectionHeader
-          title="⚡ Fault Injection"
+          title="⚡ Fault Injection & Tools"
           subtitle="These scenarios are fully wired to backend endpoints and will trigger the localization pipeline."
         />
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+          <NetworkCard onActivity={addActivity} />
           <FaultCard
             id="sim-span-fault"
             title="Span Fault"
@@ -394,34 +698,34 @@ export default function Simulator() {
             onSubmit={simulateDeviceFailure}
             onActivity={addActivity}
           />
-        </div>
-      </div>
-
-      {/* Section 2: Coming soon */}
-      <div>
-        <SectionHeader
-          title="🚧 Additional Fault Types — Backend Endpoints Pending"
-          subtitle="These fault types are defined and the UI is ready. Wiring awaits the corresponding backend simulator endpoints."
-        />
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-          <ComingSoonCard
+          <FaultCard
+            id="sim-dt-fault"
             title="Transformer Fault (DT Fault)"
-            description="Entire DT goes dark at once. Root pole loses power — should produce DT_FAULT via localization."
-            expectedEndpoint="POST /simulate/dt-fault"
-            expectedShape={'{ "transformer_id": number }'}
+            description="Entire DT goes dark at once. Enter the transformer DT ID (e.g. D-0001). All poles are darkened simultaneously and localization returns DT_FAULT."
+            label="Transformer DT ID"
+            placeholder="e.g. D-0001"
+            accentClass="border-l-rose-600"
+            btnClass="bg-rose-600 hover:bg-rose-700"
+            onSubmit={simulateDtFault}
+            onActivity={addActivity}
           />
-          <ComingSoonCard
+          <FaultCard
+            id="sim-feeder-fault"
             title="Feeder Fault"
-            description="Every transformer on a feeder goes dark simultaneously. Should produce a single FEEDER_FAULT ticket."
-            expectedEndpoint="POST /simulate/feeder-fault"
-            expectedShape={'{ "feeder_id": string }'}
+            description="Every transformer on a feeder goes dark simultaneously. Enter the feeder ID (e.g. F-001). Produces a single FEEDER_FAULT ticket — not one per transformer."
+            label="Feeder ID"
+            placeholder="e.g. F-001"
+            accentClass="border-l-orange-600"
+            btnClass="bg-orange-600 hover:bg-orange-700"
+            onSubmit={simulateFeederFault}
+            onActivity={addActivity}
           />
           <ComingSoonCard
             title="Storm Mode — Multi-Fault"
             description="Inject 3 simultaneous span faults across different transformers/branches. Should produce exactly one ticket per fault, not merged or inflated."
-            expectedEndpoint="POST /simulate/storm-mode"
-            expectedShape={'{ } // backend picks poles automatically'}
           />
+          <DuplicateTelemetryCard onActivity={addActivity} />
+          <OutOfOrderTelemetryCard onActivity={addActivity} />
         </div>
       </div>
 
@@ -434,7 +738,7 @@ export default function Simulator() {
         <RepairSection onActivity={addActivity} />
       </div>
 
-      {/* Section 4: Scheduled outage — backend pending */}
+      {/* Section 3: Scheduled outage — backend pending */}
       <div>
         <SectionHeader
           title="📅 Scheduled Outage"
@@ -443,8 +747,6 @@ export default function Simulator() {
         <ComingSoonCard
           title="Declare Scheduled Outage"
           description="Form to register a planned maintenance/load-shedding window. Faults during this window will be suppressed (no ticket created)."
-          expectedEndpoint="POST /scheduled-outages"
-          expectedShape={'{\n  "scope": "feeder" | "dt",\n  "target_id": string,\n  "start": ISO-8601,\n  "end": ISO-8601,\n  "reason": string\n}'}
         />
       </div>
 

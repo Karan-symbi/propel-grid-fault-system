@@ -118,3 +118,26 @@ def health():
             "database": "Failed ❌",
             "error": str(e)
         }
+
+@app.post("/network/seed")
+def seed_network():
+    db = SessionLocal()
+    try:
+        count = db.query(Transformer).count()
+        if count == 0:
+            seed_if_empty()
+            return {"message": "Synthetic network generated successfully."}
+        else:
+            return {"message": f"Database already contains {count} transformers — skipping seed."}
+    finally:
+        db.close()
+
+@app.post("/network/reset")
+def reset_network():
+    try:
+        Base.metadata.drop_all(bind=engine)
+        Base.metadata.create_all(bind=engine)
+        seed_if_empty()
+        return {"message": "Database wiped and re-seeded successfully."}
+    except Exception as e:
+        return {"message": "Failed to reset database", "error": str(e)}

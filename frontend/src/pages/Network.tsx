@@ -111,28 +111,30 @@ function MapLegend() {
 }
 
 // =====================================================
-// Pole color helpers
+// Pole state helpers
 // =====================================================
 
 const STALE_THRESHOLD_MS = 60 * 60 * 1000 // 1 hour
 
-function getPoleColor(pole: PoleData): { fill: string; stroke: string } {
+function getPoleDisplayState(pole: PoleData, nowMs: number): { fill: string; stroke: string; label: string } {
   if (!pole.has_device) {
-    return { fill: '#CBD5E1', stroke: '#94A3B8' } // gray — no device
+    return { fill: '#CBD5E1', stroke: '#94A3B8', label: 'NO DEVICE' }
   }
 
-  const lastSeenMs = new Date(pole.last_seen).getTime()
-  const isStale = Date.now() - lastSeenMs > STALE_THRESHOLD_MS
+  // Backend stores naive UTC datetimes, so append 'Z' if missing to parse correctly
+  const lastSeenStr = pole.last_seen.endsWith('Z') ? pole.last_seen : `${pole.last_seen}Z`
+  const lastSeenMs = new Date(lastSeenStr).getTime()
+  const isStale = nowMs - lastSeenMs > STALE_THRESHOLD_MS
 
-  if (isStale && pole.is_energized) {
-    return { fill: '#9CA3AF', stroke: '#6B7280' } // medium gray — silent/stale
+  if (isStale) {
+    return { fill: '#9CA3AF', stroke: '#6B7280', label: 'SILENT (STALE)' }
   }
 
   if (!pole.is_energized) {
-    return { fill: '#EF4444', stroke: '#DC2626' } // red — dark
+    return { fill: '#EF4444', stroke: '#DC2626', label: 'DE-ENERGIZED' }
   }
 
-  return { fill: '#10B981', stroke: '#059669' } // green — live
+  return { fill: '#10B981', stroke: '#059669', label: 'ENERGIZED' }
 }
 
 // =====================================================
@@ -197,6 +199,17 @@ export default function Network() {
       })
       .filter(Boolean)
   }, [network?.connections, poleMap])
+
+  // In a simulated environment, use the latest global event time as "now" 
+  // so poles don't all appear instantly stale if the simulator was paused for hours.
+  const networkLatestTimeMs = useMemo(() => {
+    if (!network?.poles || network.poles.length === 0) return Date.now()
+    const maxMs = Math.max(...network.poles.map((p: PoleData) => {
+      const str = p.last_seen.endsWith('Z') ? p.last_seen : `${p.last_seen}Z`
+      return new Date(str).getTime()
+    }))
+    return maxMs
+  }, [network?.poles])
 
   const energizedCount = network?.poles.filter((p: PoleData) => p.is_energized).length ?? 0
   const darkCount = (network?.poles.length ?? 0) - energizedCount
@@ -340,7 +353,7 @@ export default function Network() {
 
                 {/* Plot poles as circle markers */}
                 {network?.poles.map((pole: PoleData) => {
-                  const { fill, stroke } = getPoleColor(pole)
+                  const { fill, stroke, label } = getPoleDisplayState(pole, networkLatestTimeMs)
                   const radius = !pole.is_energized ? 8 : 6
                   return (
                     <CircleMarker
@@ -363,18 +376,17 @@ export default function Network() {
                               style={{ background: fill }}
                             />
                             <span style={{ color: stroke }}>
-                              {!pole.has_device
-                                ? 'NO DEVICE'
-                                : !pole.is_energized
-                                ? 'DE-ENERGIZED'
-                                : 'ENERGIZED'}
+                              {label}
                             </span>
                           </div>
                           <div><span className="text-gray-500">Device ID:</span> <span className="font-mono text-gray-900">{pole.device_id || 'None'}</span></div>
                           <div><span className="text-gray-500">Pole Type:</span> {pole.pole_type}</div>
                           <div><span className="text-gray-500">Ward:</span> {pole.ward} {pole.pincode ? `(${pole.pincode})` : ''}</div>
                           <div><span className="text-gray-500">Depth:</span> {pole.depth} | <span className="text-gray-500">Branch:</span> {pole.branch_id ?? 'N/A'}</div>
-                          <div><span className="text-gray-500">Last seen:</span> {new Date(pole.last_seen).toLocaleString()}</div>
+                          <div>
+                            <span className="text-gray-500">Last seen:</span>{' '}
+                            {new Date(pole.last_seen.endsWith('Z') ? pole.last_seen : `${pole.last_seen}Z`).toLocaleString()}
+                          </div>
                           <div className="text-gray-400 text-[10px] pt-0.5">{pole.latitude.toFixed(6)}, {pole.longitude.toFixed(6)}</div>
                         </div>
                       </Popup>

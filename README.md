@@ -143,6 +143,21 @@ propel-grid-fault-system/
 └── README.md
 ```
 
+## Configuration
+
+Copy `.env.example` to `.env` and set your values.
+
+| Variable | Required | Description |
+|---|---|---|
+| `DB_HOST` | Yes | PostgreSQL host |
+| `DB_PORT` | Yes | PostgreSQL port (default: 5432) |
+| `DB_NAME` | Yes | Database name |
+| `DB_USER` | Yes | Database user |
+| `DB_PASSWORD` | Yes | Database password |
+| `GEMINI_API_KEY` | **No** | Google Gemini API key for AI incident reports. Without this the system uses a deterministic template summary — no functionality is lost. Get a free key at [aistudio.google.com](https://aistudio.google.com/app/apikey). |
+
+> **AI Summaries are optional.** When `GEMINI_API_KEY` is set, each new incident gets a structured AI-generated report (Executive Summary, Probable Root Cause, Customer Impact, Recommended Action, Priority). When it is absent or Gemini is unreachable, incidents are created normally with a deterministic fallback summary. Fault localization is never affected — see [AI-WORKFLOW.md](docs/AI-WORKFLOW.md).
+
 ## Documentation
 
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md) — Detailed system architecture

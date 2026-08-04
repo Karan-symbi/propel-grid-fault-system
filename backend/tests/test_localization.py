@@ -605,3 +605,169 @@ def test_ticket_status_transitions(seeded_db: Session):
     assert TicketStatus.RESOLVED not in _MANUAL_ALLOWED
     assert TicketStatus.ACKNOWLEDGED in _MANUAL_ALLOWED
     assert TicketStatus.CREW_ASSIGNED in _MANUAL_ALLOWED
+
+
+# ==============================================================
+# Test 11: Duplicate Telemetry Ignored
+# ==============================================================
+
+def test_duplicate_telemetry_applies_once(seeded_db: Session):
+    db = seeded_db
+    leaf = _get_leaf_pole(db)
+    assert leaf is not None
+
+    service = TelemetryService()
+    
+    # 1. Take pole offline to get a starting state
+    _send_power_lost(db, leaf)
+    
+    # We expect 1 ticket
+    incidents_before = len(db.query(Incident).filter(Incident.status == TicketStatus.OPEN).all())
+
+    req = TelemetryRequest(
+        device_id=leaf.device_id,
+        pole_id=leaf.pole_id,
+        event=TelemetryEvent.POWER_RESTORED.value,
+        energized=True,
+        ts=datetime.now(timezone.utc),
+        seq=leaf.last_seq + 1,
+        battery_mv=3700,
+        rssi=-65,
+        firmware="test"
+    )
+    
+    # Send identical request 5 times
+    results = []
+    for _ in range(5):
+        results.append(service.process_telemetry(db, req))
+
+    # Assert exactly 1 was applied (the first one)
+    assert "Power restored processed" in results[0]["message"]
+    for i in range(1, 5):
+        assert "ignored" in results[i]["message"].lower()
+
+    # Assert only 1 state change (ticket was verified/resolved once)
+    incidents_after = len(db.query(Incident).filter(Incident.status == TicketStatus.OPEN).all())
+    assert incidents_after == incidents_before - 1
+
+
+# ==============================================================
+# Test 12: Stale Restore Does Not Win
+# ==============================================================
+
+def test_stale_restore_does_not_win(seeded_db: Session):
+    db = seeded_db
+    leaf = _get_leaf_pole(db)
+    assert leaf is not None
+
+    service = TelemetryService()
+    
+    # 1. Send POWER_LOST (seq N)
+    _send_power_lost(db, leaf)
+    db.refresh(leaf)
+    assert leaf.is_energized is False
+    seq_n = leaf.last_seq
+    
+    # Assert ticket created
+    incidents = db.query(Incident).filter(
+        Incident.downstream_pole_id == leaf.id,
+        Incident.status == TicketStatus.OPEN,
+    ).all()
+    assert len(incidents) == 1
+
+    # 2. Immediately send POWER_RESTORED with seq <= N
+    from datetime import timedelta
+    req_stale = TelemetryRequest(
+        device_id=leaf.device_id,
+        pole_id=leaf.pole_id,
+        event=TelemetryEvent.POWER_RESTORED.value,
+        energized=True,
+        ts=datetime.now(timezone.utc) - timedelta(minutes=5),
+        seq=seq_n - 1, # Stale seq
+        battery_mv=3700,
+        rssi=-65,
+        firmware="test"
+    )
+    
+    stale_res = service.process_telemetry(db, req_stale)
+    
+    assert "ignored" in stale_res["message"].lower()
+    
+    # Pole must remain dark and ticket must remain open
+    db.refresh(leaf)
+    assert leaf.is_energized is False
+    
+    incidents_after = db.query(Incident).filter(
+        Incident.downstream_pole_id == leaf.id,
+        Incident.status == TicketStatus.OPEN,
+    ).all()
+    assert len(incidents_after) == 1
+
+
+# ==============================================================
+# Test 13: Device ID Swap
+# ==============================================================
+
+def test_device_id_swap_does_not_confuse_ordering(seeded_db: Session):
+    db = seeded_db
+    leaf = _get_leaf_pole(db)
+    assert leaf is not None
+
+    service = TelemetryService()
+    
+    old_device_id = leaf.device_id
+    new_device_id = "new_device_001"
+    
+    # 1. Swap device using BOOT event
+    boot_req = TelemetryRequest(
+        device_id=new_device_id,
+        pole_id=leaf.pole_id,
+        event=TelemetryEvent.BOOT.value,
+        energized=True,
+        ts=datetime.now(timezone.utc),
+        seq=1, # New seq starting at 1
+        battery_mv=3700,
+        rssi=-65,
+        firmware="test"
+    )
+    service.process_telemetry(db, boot_req)
+    
+    db.refresh(leaf)
+    assert leaf.device_id == new_device_id
+    assert leaf.last_seq == 1
+    
+    # 2. Try sending a stale retry from OLD device (with a very high sequence number to test logic)
+    stale_old_device_req = TelemetryRequest(
+        device_id=old_device_id,
+        pole_id=leaf.pole_id,
+        event=TelemetryEvent.POWER_RESTORED.value,
+        energized=True,
+        ts=datetime.now(timezone.utc),
+        seq=9999, # High seq number that would break a simple monotonic check
+        battery_mv=3700,
+        rssi=-65,
+        firmware="test"
+    )
+    
+    stale_res = service.process_telemetry(db, stale_old_device_req)
+    assert "device_id mismatch" in stale_res["message"].lower()
+    
+    # 3. New device continues ordering normally
+    valid_new_device_req = TelemetryRequest(
+        device_id=new_device_id,
+        pole_id=leaf.pole_id,
+        event=TelemetryEvent.POWER_LOST.value,
+        energized=False,
+        ts=datetime.now(timezone.utc),
+        seq=2, # Seq > 1
+        battery_mv=3700,
+        rssi=-65,
+        firmware="test"
+    )
+    
+    valid_res = service.process_telemetry(db, valid_new_device_req)
+    assert "processed" in valid_res.get("message", "").lower()
+    
+    db.refresh(leaf)
+    assert leaf.is_energized is False
+    assert leaf.last_seq == 2

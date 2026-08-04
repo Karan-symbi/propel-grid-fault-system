@@ -48,6 +48,7 @@ This guide covers running Propel Grid locally via Docker Compose and deploying t
    - `DB_NAME`: `propel_grid`
    - `DB_USER`: your db user
    - `DB_PASSWORD`: your db password
+   - `GEMINI_API_KEY`: *(optional)* Google Gemini API key for AI-powered incident reports. Obtain a free key at [aistudio.google.com](https://aistudio.google.com/app/apikey). **If omitted the system continues to work normally** — incidents are created with a deterministic template summary instead. No incidents are blocked or degraded.
 3. Build command / Dockerfile: `backend/Dockerfile`
 4. Start command: `uvicorn app.main:app --host 0.0.0.0 --port 8000`
 

@@ -65,6 +65,44 @@ class Incident(Base):
         default=""
     )
 
+    # ------------------------------------------------------------------
+    # Structured AI output fields — populated by IncidentSummaryService
+    # when GEMINI_API_KEY is configured and the call succeeds.
+    # All nullable: old rows and fallback rows (Gemini failure) leave
+    # these None. The existing `summary` column above is the flat-text
+    # fallback used when these are null.
+    # ------------------------------------------------------------------
+    executive_summary: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+        default=None,
+    )
+
+    probable_root_cause: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+        default=None,
+    )
+
+    customer_impact: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+        default=None,
+    )
+
+    recommended_action: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+        default=None,
+    )
+
+    # Priority as a string: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL"
+    ai_priority: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True,
+        default=None,
+    )
+
     status: Mapped[TicketStatus] = mapped_column(
         Enum(TicketStatus),
         default=TicketStatus.OPEN,

@@ -98,7 +98,7 @@ Localization operates over the graph structure defined by effective connections.
 
 1. **Outage Check**: Before ticket creation, `OutageService.is_scheduled_outage` checks if an outage is pre-planned. Scheduled outages suppress ticket creation.
 2. **Ticket Creation**: `TicketService` creates a new incident with status `OPEN` and verification status `PENDING`. Duplicate open tickets for the same boundary edge are ignored.
-3. **Summary Generation**: `IncidentSummaryService` generates an operator summary using a deterministic template fallback (designed to integrate with LLM APIs when configured).
+3. **Summary Generation**: `IncidentSummaryService.generate_summary()` is called once at incident creation. If `GEMINI_API_KEY` is configured, it calls **Google Gemini** (gemini-2.0-flash, JSON mode) to produce a structured 5-field operator report stored in the new `executive_summary`, `probable_root_cause`, `customer_impact`, `recommended_action`, `ai_priority` columns. If Gemini is unavailable or unconfigured, a deterministic template fills the existing `summary` column. Incident creation never fails regardless of AI availability.
 4. **Restoration Verification**: When a `POWER_RESTORED` event arrives for a downstream pole, `TicketService` verifies whether the downstream pole is now energized. If confirmed, ticket status transitions to `RESOLVED` and verification status to `VERIFIED`.
 
 ---
@@ -110,3 +110,38 @@ The frontend is a modern single-page application (SPA) built with React 19, Vite
 - **Routing**: `react-router-dom` v7 manages client-side routes (`/`, `/incidents`, `/telemetry`, `/network`, `/simulator`).
 - **Data Fetching**: `@tanstack/react-query` handles caching, background refreshing, and mutation invalidation.
 - **Map & Topology Visualization**: `react-leaflet` (React Leaflet) renders transformer topologies and pole locations on an interactive CartoDB Dark map with automatic bounds fitting (`fitBounds`), color-coded pole states (green = energized, red = de-energized), and connection types (solid blue = recorded, dashed amber = inferred).
+
+---
+
+## 5. AI Incident Analysis
+
+### Design Principle
+
+Gemini is used **exclusively as a post-localization explainer**. The localization engine (BFS traversal in `LocalizationService`) is the sole source of truth for fault type, location, and confidence. AI has no ability to influence these values — they are fully determined and committed to the database before Gemini is ever invoked.
+
+This boundary is intentional and safety-critical: LLM outputs are non-deterministic and must not influence operational fault classification on an electrical grid.
+
+### Call Path
+
+```
+TicketService.create_tickets()
+    → incident row written to DB (fault_type, poles, confidence fixed)
+    → IncidentSummaryService.generate_summary(incident_data)
+          GEMINI_API_KEY set → Gemini API call (JSON mode, response_schema)
+                             → structured fields written to incident row
+          key absent / any failure → deterministic template summary
+                                   → structured fields left NULL
+```
+
+### Structured Fields (incidents table)
+
+| Column | Type | When populated |
+|--------|------|----------------|
+| `executive_summary` | String(500), nullable | Gemini success only |
+| `probable_root_cause` | String(500), nullable | Gemini success only |
+| `customer_impact` | String(500), nullable | Gemini success only |
+| `recommended_action` | String(500), nullable | Gemini success only |
+| `ai_priority` | String(20), nullable | Gemini success only |
+| `summary` | String(1000), not null | Always (JSON or template) |
+
+Fields are written once at creation — never on read. See [AI-WORKFLOW.md](AI-WORKFLOW.md) for full retry/fallback specification.

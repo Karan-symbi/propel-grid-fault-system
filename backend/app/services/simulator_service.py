@@ -115,10 +115,7 @@ class SimulatorService:
                 if child and child.id not in visited:
                     visited.add(child.id)
                     queue.append(child)
-        print("\n========== RESTORE SUBTREE ==========")
-        for p in downstream_poles:
-            print(f"Pole: {p.pole_id}")
-        print("=====================================\n")
+  
         # ----------------------------------------------------------
         # 3. Apply telemetry to the entire subtree FIRST
         # ----------------------------------------------------------
@@ -267,7 +264,10 @@ class SimulatorService:
                 if child and child.id not in visited:
                     visited.add(child.id)
                     queue.append(child)
-
+        print("\n========== RESTORE SUBTREE ==========")
+        for p in downstream_poles:
+            print(f"Pole: {p.pole_id}")
+        print("=====================================\n")
         # ----------------------------------------------------------
         # 3. Apply RESTORE telemetry to the entire subtree
         # ----------------------------------------------------------

@@ -1,5 +1,9 @@
 # Propel Grid Fault Localization System
 
+- **Video Demonstration:** [Watch Video](https://drive.google.com/file/d/1qtj7ZUeWiTmH3vV0tLHV6DZ7OHnN3otj/view?usp=sharing)
+- **GitHub Repository:** [Propel Grid Fault System](https://github.com/Karan-symbi/propel-grid-fault-system)
+- **Live Demo:** [AWS Deployment](http://13.53.235.24:3000/)
+
 > Real-time grid fault detection, localization, and incident management for power distribution networks.
 
 ## Overview

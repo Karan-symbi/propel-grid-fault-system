@@ -115,7 +115,10 @@ class SimulatorService:
                 if child and child.id not in visited:
                     visited.add(child.id)
                     queue.append(child)
-
+        print("\n========== RESTORE SUBTREE ==========")
+        for p in downstream_poles:
+            print(f"Pole: {p.pole_id}")
+        print("=====================================\n")
         # ----------------------------------------------------------
         # 3. Apply telemetry to the entire subtree FIRST
         # ----------------------------------------------------------
@@ -232,6 +235,76 @@ class SimulatorService:
                 f"Pole {request.downstream_pole} not found."
             )
 
+        # ----------------------------------------------------------
+        # 1. Fetch effective connections for traversal
+        # ----------------------------------------------------------
+        transformer, poles, _ = self.network_repository.get_network(
+            db, pole.transformer_id
+        )
+
+        connections = self.localization_service.get_effective_connections(
+            db, transformer, poles
+        )
+        pole_lookup = {p.id: p for p in poles}
+
+        adjacency = {}
+        for conn in connections:
+            adjacency.setdefault(conn.parent_pole_id, []).append(conn)
+
+        # ----------------------------------------------------------
+        # 2. Traverse downstream to find all affected poles
+        # ----------------------------------------------------------
+        downstream_poles = []
+        queue = deque([pole])
+        visited = {pole.id}
+
+        while queue:
+            current = queue.popleft()
+            downstream_poles.append(current)
+
+            for conn in adjacency.get(current.id, []):
+                child = pole_lookup.get(conn.child_pole_id)
+                if child and child.id not in visited:
+                    visited.add(child.id)
+                    queue.append(child)
+
+        # ----------------------------------------------------------
+        # 3. Apply RESTORE telemetry to the entire subtree
+        # ----------------------------------------------------------
+        ts = datetime.now(timezone.utc)
+        
+        for p in downstream_poles:
+            if p.id == pole.id:
+                continue
+
+            # Only restore poles that are currently de-energized
+            if not p.is_energized:
+                new_seq = p.last_seq + 1
+                device_id = p.device_id or f"sim-{p.pole_id}"
+
+                self.telemetry_repository.update_pole_state(
+                    db=db,
+                    pole=p,
+                    device_id=device_id,
+                    energized=True,
+                    seq=new_seq,
+                    event=TelemetryEvent.POWER_RESTORED.value,
+                    timestamp=ts
+                )
+
+                t_obj = Telemetry(
+                    pole_id=p.id,
+                    device_id=device_id,
+                    event=TelemetryEvent.POWER_RESTORED.value,
+                    energized=True,
+                    seq=new_seq,
+                    battery_mv=3700,
+                    rssi=-65,
+                    firmware="simulator",
+                    timestamp=ts
+                )
+                self.telemetry_repository.save_telemetry(db, t_obj)
+
         telemetry = TelemetryRequest(
 
             device_id=pole.device_id,
@@ -242,7 +315,7 @@ class SimulatorService:
 
             energized=True,
 
-            ts=datetime.now(timezone.utc),
+            ts=ts,
 
             seq=pole.last_seq + 1,
 

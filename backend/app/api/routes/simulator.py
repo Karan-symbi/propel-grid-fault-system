@@ -91,4 +91,12 @@ def simulate_feeder_fault(
     return service.simulate_feeder_fault(
         db=db,
         request=request
+    )
+
+@router.post("/storm-mode")
+def simulate_storm_mode(
+    db: Session = Depends(get_db),
+):
+    return service.simulate_storm_mode(
+        db=db
     )

@@ -167,9 +167,9 @@ class TelemetryService:
                 "pole": pole.pole_id,
                 "event": request.event,
                 "seq": request.seq,
-                "faults_detected": 0,
+                "faults_detected": len(faults),
                 "tickets_created": 0,
-                "faults": []
+                "faults": faults
             }
 
         tickets = self.ticket_service.create_tickets(

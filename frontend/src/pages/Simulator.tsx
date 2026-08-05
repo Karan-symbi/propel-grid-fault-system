@@ -9,12 +9,14 @@ import {
   simulateOutOfOrderTelemetry,
   simulateDtFault,
   simulateFeederFault,
+  simulateStormMode,
   type SimulatorResponse,
   type DuplicateTelemetryResponse,
   type OutOfOrderTelemetryResponse,
 } from '../api/simulator'
 import { seedNetwork, resetNetwork } from '../api/network'
 import { fetchIncidents, type Incident } from '../api/incidents'
+import { declareScheduledOutage } from '../api/outages'
 
 // ==================================================================
 // Types
@@ -176,36 +178,6 @@ function FaultCard({
   )
 }
 
-// ==================================================================
-// Coming Soon card (backend endpoint not yet implemented)
-// ==================================================================
-
-function ComingSoonCard({
-  title, description,
-}: {
-  title: string
-  description: string
-}) {
-  return (
-    <div className="rounded-xl border border-dashed border-grid-border bg-grid-surface-alt flex flex-col h-full">
-      <div className="rounded-t-xl border-b border-dashed border-grid-border px-5 py-4 border-l-4 border-l-slate-300">
-        <div className="flex items-center gap-2">
-          <h3 className="text-sm font-bold text-grid-text-muted">{title}</h3>
-        </div>
-        <p className="mt-0.5 text-xs text-grid-text-dim">{description}</p>
-      </div>
-      <div className="p-5 flex flex-col gap-3 flex-1 justify-end">
-        <button
-          disabled
-          className="w-full rounded-lg px-4 py-2 text-sm font-semibold text-slate-500 bg-slate-100/50 border border-slate-200 cursor-not-allowed"
-          title={`${title} isn't available yet`}
-        >
-          Not yet available
-        </button>
-      </div>
-    </div>
-  )
-}
 
 // ==================================================================
 // Repair section — one-click restore per open incident
@@ -645,6 +617,240 @@ function OutOfOrderTelemetryCard({
 }
 
 // ==================================================================
+// Storm Mode Card
+// ==================================================================
+
+function StormModeCard({
+  onActivity,
+}: {
+  onActivity: (entry: ActivityEntry) => void
+}) {
+  const [loading, setLoading] = useState(false)
+  const [result, setResult] = useState<SimulatorResponse | null>(null)
+  const [error, setError] = useState('')
+  const queryClient = useQueryClient()
+
+  async function handleExecute() {
+    setLoading(true)
+    setError('')
+    setResult(null)
+    try {
+      const res = await simulateStormMode()
+      setResult(res)
+      queryClient.invalidateQueries({ queryKey: ['stats'] })
+      queryClient.invalidateQueries({ queryKey: ['incidents'] })
+      queryClient.invalidateQueries({ queryKey: ['telemetry'] })
+
+      const outcome = `${res.faults_injected ?? 0} faults injected · ${res.tickets_created ?? 0} ticket(s)`
+      onActivity({
+        id: ++activityCounter,
+        ts: new Date().toLocaleTimeString(),
+        label: `Storm Mode`,
+        outcome,
+        ok: true,
+      })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Request failed'
+      setError(msg)
+      onActivity({
+        id: ++activityCounter,
+        ts: new Date().toLocaleTimeString(),
+        label: `Storm Mode`,
+        outcome: `Error: ${msg}`,
+        ok: false,
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-grid-border bg-grid-surface card-shadow h-full flex flex-col">
+      <div className="rounded-t-xl border-b border-grid-border px-5 py-4 border-l-4 border-l-cyan-500">
+        <h3 className="text-sm font-bold text-grid-text">Storm Mode — Multi-Fault</h3>
+        <p className="mt-0.5 text-xs text-grid-text-muted">
+          Inject 3 simultaneous span faults across different transformers/branches.
+        </p>
+      </div>
+      <div className="p-5 flex-1 flex flex-col gap-3 justify-between">
+        <button
+          onClick={handleExecute}
+          disabled={loading}
+          className="w-full rounded-lg px-4 py-2 text-sm font-semibold text-white bg-cyan-600 hover:bg-cyan-700 transition-colors disabled:opacity-40"
+        >
+          {loading ? 'Executing…' : 'Execute Storm Mode'}
+        </button>
+
+        {error && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        {result && (
+          <div className="rounded-lg border px-4 py-3 text-sm space-y-1 border-emerald-200 bg-emerald-50 text-emerald-800">
+            <p className="font-semibold">Storm mode executed</p>
+            <p className="text-xs opacity-80">
+              Faults Injected: {result.faults_injected} · Tickets: {result.tickets_created}
+            </p>
+            {result.faults && result.faults.length > 0 && (
+              <ul className="text-xs space-y-0.5 mt-1">
+                {result.faults.map((f, i) => (
+                  <li key={i}>
+                    {f.fault_type}: {f.upstream_pole} → {f.downstream_pole}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ==================================================================
+// Scheduled Outage Card
+// ==================================================================
+
+function ScheduledOutageCard({
+  onActivity,
+}: {
+  onActivity: (entry: ActivityEntry) => void
+}) {
+  const [scope, setScope] = useState<'feeder' | 'dt'>('dt')
+  const [targetId, setTargetId] = useState('')
+  const [durationStr, setDurationStr] = useState('60')
+  const [reason, setReason] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [successData, setSuccessData] = useState<{ scope: string, target: string, end: Date } | null>(null)
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!targetId.trim()) return
+    setLoading(true)
+    setError('')
+    setSuccessData(null)
+    try {
+      const start = new Date()
+      const parsedDuration = parseInt(durationStr) || 60
+      const end = new Date(start.getTime() + parsedDuration * 60000)
+
+      await declareScheduledOutage({
+        scope,
+        target_id: targetId.trim(),
+        start: start.toISOString(),
+        end: end.toISOString(),
+        reason: reason.trim(),
+      })
+      
+      setSuccessData({ scope, target: targetId.trim(), end })
+
+      onActivity({
+        id: ++activityCounter,
+        ts: new Date().toLocaleTimeString(),
+        label: `Scheduled Outage: ${scope.toUpperCase()} ${targetId.trim()}`,
+        outcome: `Outage scheduled until ${end.toLocaleTimeString()}`,
+        ok: true,
+      })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Request failed'
+      setError(msg)
+      onActivity({
+        id: ++activityCounter,
+        ts: new Date().toLocaleTimeString(),
+        label: `Scheduled Outage: ${scope.toUpperCase()} ${targetId.trim()}`,
+        outcome: `Error: ${msg}`,
+        ok: false,
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-grid-border bg-grid-surface card-shadow h-full">
+      <div className="rounded-t-xl border-b border-grid-border px-5 py-4 border-l-4 border-l-blue-500">
+        <h3 className="text-sm font-bold text-grid-text">Declare Scheduled Outage</h3>
+        <p className="mt-0.5 text-xs text-grid-text-muted">Faults during this window will be suppressed.</p>
+      </div>
+      <div className="p-5 space-y-3">
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div className="flex gap-3">
+            <div className="flex-1">
+              <label className="block text-xs font-medium text-grid-text-muted mb-1">Scope</label>
+              <select
+                value={scope}
+                onChange={(e) => setScope(e.target.value as 'feeder' | 'dt')}
+                className="w-full rounded-lg border border-grid-border bg-grid-bg px-3 py-2 text-sm text-grid-text focus:border-grid-accent focus:outline-none"
+              >
+                <option value="dt">Transformer (DT)</option>
+                <option value="feeder">Feeder</option>
+              </select>
+            </div>
+            <div className="flex-1">
+              <label className="block text-xs font-medium text-grid-text-muted mb-1">Target ID</label>
+              <input
+                type="text"
+                placeholder={scope === 'dt' ? 'D-0001' : 'F-001'}
+                value={targetId}
+                onChange={(e) => setTargetId(e.target.value)}
+                className="w-full rounded-lg border border-grid-border bg-grid-bg px-3 py-2 text-sm text-grid-text placeholder-grid-text-dim focus:border-grid-accent focus:outline-none"
+              />
+            </div>
+          </div>
+          <div className="flex gap-3">
+            <div className="w-24">
+              <label className="block text-xs font-medium text-grid-text-muted mb-1">Duration (min)</label>
+              <input
+                type="number"
+                min="1"
+                value={durationStr}
+                onChange={(e) => setDurationStr(e.target.value)}
+                className="w-full rounded-lg border border-grid-border bg-grid-bg px-3 py-2 text-sm text-grid-text focus:border-grid-accent focus:outline-none"
+              />
+            </div>
+            <div className="flex-1">
+              <label className="block text-xs font-medium text-grid-text-muted mb-1">Reason (optional)</label>
+              <input
+                type="text"
+                placeholder="Maintenance"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                className="w-full rounded-lg border border-grid-border bg-grid-bg px-3 py-2 text-sm text-grid-text placeholder-grid-text-dim focus:border-grid-accent focus:outline-none"
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={loading || !targetId.trim()}
+            className="w-full rounded-lg px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 transition-colors disabled:opacity-40"
+          >
+            {loading ? 'Submitting...' : 'Declare Outage'}
+          </button>
+        </form>
+
+        {error && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+            {error}
+          </div>
+        )}
+
+        {successData && (
+          <div className="rounded-lg border px-4 py-3 text-sm space-y-1 border-emerald-200 bg-emerald-50 text-emerald-800">
+            <p className="font-semibold">Scheduled outage created successfully.</p>
+            <p className="text-xs opacity-80 mt-1">Scope: {successData.scope.toUpperCase()}</p>
+            <p className="text-xs opacity-80">Target: {successData.target}</p>
+            <p className="text-xs opacity-80">Active until: {successData.end.toLocaleTimeString()}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ==================================================================
 // Main Simulator Page
 // ==================================================================
 
@@ -717,10 +923,7 @@ export default function Simulator() {
             onSubmit={simulateFeederFault}
             onActivity={addActivity}
           />
-          <ComingSoonCard
-            title="Storm Mode — Multi-Fault"
-            description="Inject 3 simultaneous span faults across different transformers/branches. Should produce exactly one ticket per fault, not merged or inflated."
-          />
+          <StormModeCard onActivity={addActivity} />
           <DuplicateTelemetryCard onActivity={addActivity} />
           <OutOfOrderTelemetryCard onActivity={addActivity} />
         </div>
@@ -735,16 +938,15 @@ export default function Simulator() {
         <RepairSection onActivity={addActivity} />
       </div>
 
-      {/* Section 3: Scheduled outage — backend pending */}
+      {/* Section 3: Scheduled outage */}
       <div>
         <SectionHeader
           title="📅 Scheduled Outage"
-          subtitle="Declare a planned maintenance window. Backend pending — GET /scheduled-outages exists, POST does not yet."
+          subtitle="Declare a planned maintenance window. Faults during this window will be suppressed."
         />
-        <ComingSoonCard
-          title="Declare Scheduled Outage"
-          description="Form to register a planned maintenance/load-shedding window. Faults during this window will be suppressed (no ticket created)."
-        />
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+          <ScheduledOutageCard onActivity={addActivity} />
+        </div>
       </div>
 
       {/* Activity log — always visible at bottom */}

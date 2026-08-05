@@ -1,3 +1,4 @@
+import random
 from datetime import datetime, timezone, timedelta
 
 from app.models.enums import TelemetryEvent, FaultType
@@ -17,6 +18,7 @@ from app.services.localization_service import LocalizationService
 from app.services.telemetry_service import TelemetryService
 from app.models.telemetry import Telemetry
 from collections import deque
+
 
 
 class SimulatorService:
@@ -264,10 +266,7 @@ class SimulatorService:
                 if child and child.id not in visited:
                     visited.add(child.id)
                     queue.append(child)
-        print("\n========== RESTORE SUBTREE ==========")
-        for p in downstream_poles:
-            print(f"Pole: {p.pole_id}")
-        print("=====================================\n")
+       
         # ----------------------------------------------------------
         # 3. Apply RESTORE telemetry to the entire subtree
         # ----------------------------------------------------------
@@ -795,4 +794,101 @@ class SimulatorService:
             "feeder_id": request.feeder_id,
             "transformers_affected": len(feeder_transformers),
             "faults": faults,
+        }
+
+    # ==========================================================
+    # Storm Mode
+    # ==========================================================
+    
+    def simulate_storm_mode(self, db):
+        transformers = self.network_repository.get_transformers(db)
+        
+        candidates_by_tx = {}
+        topology_by_tx = {}
+        
+        for tx in transformers:
+            tx_obj, poles, connections = self.network_repository.get_network(db, tx.id)
+            valid_poles = [p for p in poles if p.is_energized and p.has_device and p.device_id]
+            if not valid_poles:
+                continue
+                
+            candidates_by_tx[tx.id] = valid_poles
+            
+            adj = {}
+            for conn in connections:
+                adj.setdefault(conn.parent_pole_id, []).append(conn.child_pole_id)
+            
+            ancestors = {p.id: set() for p in poles}
+            
+            child_ids = {conn.child_pole_id for conn in connections}
+            roots = [p for p in poles if p.id not in child_ids]
+            
+            for root in roots:
+                q = deque([(root.id, set())])
+                while q:
+                    curr, curr_ancs = q.popleft()
+                    ancestors[curr] = curr_ancs
+                    new_ancs = curr_ancs | {curr}
+                    for child_id in adj.get(curr, []):
+                        q.append((child_id, new_ancs))
+            
+            topology_by_tx[tx.id] = {
+                "adj": adj,
+                "ancestors": ancestors
+            }
+
+        selected_poles = []
+        tx_ids = list(candidates_by_tx.keys())
+        random.shuffle(tx_ids)
+        
+        while len(selected_poles) < 3 and candidates_by_tx:
+            for tx_id in list(tx_ids):
+                if len(selected_poles) >= 3:
+                    break
+                    
+                if tx_id not in candidates_by_tx or not candidates_by_tx[tx_id]:
+                    if tx_id in tx_ids:
+                        tx_ids.remove(tx_id)
+                    continue
+                
+                candidates = candidates_by_tx[tx_id]
+                chosen = random.choice(candidates)
+                selected_poles.append(chosen)
+                
+                topo = topology_by_tx[tx_id]
+                adj = topo["adj"]
+                ancs = topo["ancestors"].get(chosen.id, set())
+                
+                descendants = set()
+                q = deque([chosen.id])
+                while q:
+                    curr = q.popleft()
+                    descendants.add(curr)
+                    for child_id in adj.get(curr, []):
+                        q.append(child_id)
+                
+                invalid_ids = ancs | descendants
+                
+                new_candidates = [p for p in candidates if p.id not in invalid_ids]
+                if new_candidates:
+                    candidates_by_tx[tx_id] = new_candidates
+                else:
+                    del candidates_by_tx[tx_id]
+                    tx_ids.remove(tx_id)
+
+        total_tickets = 0
+        all_faults = []
+        
+        for pole in selected_poles:
+            req = SpanFaultRequest(downstream_pole=pole.pole_id)
+            res = self.simulate_span_fault(db, req)
+            if res.get("validated"):
+                total_tickets += res.get("tickets_created", 0)
+                all_faults.extend(res.get("faults", []))
+                
+        return {
+            "scenario": "storm_mode",
+            "faults_injected": len(selected_poles),
+            "tickets_created": total_tickets,
+            "faults": all_faults
         }

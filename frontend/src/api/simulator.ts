@@ -8,6 +8,7 @@ export interface SimulatorResponse {
   event?: string
   seq?: number
   faults_detected?: number
+  faults_injected?: number
   tickets_created?: number
   faults?: Array<{
     fault_type: string
@@ -86,6 +87,11 @@ export async function simulateFeederFault(feeder_id: string): Promise<SimulatorR
   const { data } = await client.post<SimulatorResponse>('/simulate/feeder-fault', {
     feeder_id,
   })
+  return data
+}
+
+export async function simulateStormMode(): Promise<SimulatorResponse> {
+  const { data } = await client.post<SimulatorResponse>('/simulate/storm-mode')
   return data
 }
 
